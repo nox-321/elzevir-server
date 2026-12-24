@@ -112,6 +112,9 @@ export const en: Messages = {
   'inventory.hash': 'invalid fingerprint (32 hexadecimal digits expected).',
   'inventory.notFound': 'E-reader not found.',
 
+  'receipt.httpsRequired': 'Confirming received books requires an HTTPS connection.',
+  'receipt.tooMany': 'Too many confirmations sent. Try again in a few minutes.',
+
   'backup.httpsRequired': 'Backing up settings requires an HTTPS connection.',
   'backup.tooMany': 'Too many backups. Try again in a few minutes.',
   'backup.notFound': 'Backup not found.',

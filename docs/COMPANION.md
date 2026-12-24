@@ -15,15 +15,40 @@
 | `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin |
 | `POST /device/backups`, `GET /device/backups`, `GET /device/backups/:id` | HTTP Basic (account password) | settings backup and restore |
 | `PUT /device/inventory` | HTTP Basic (account password) | list of the books actually on the e-reader |
+| `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
 | `POST /device/books` | HTTP Basic (account password) | sending a book from the e-reader to the library |
 
-The catalog, kosync, the backups, the inventory and the sent books require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
+The catalog, kosync, the backups, the inventory, the confirmations and the sent books require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
 
 ## Flagged books
 
 - The catalog only contains books flagged "Send to e-reader".
 - KOReader's sync needs an acquisition feed: `/opds/recent`, not the root `/opds/`, which is a navigation feed.
-- After a complete download, the flag is cleared **only if the `User-Agent` starts with `KOReader/`**. A download from a browser leaves it. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+- **With the header `X-Elzevir-Ack: 1`** on the download, the flag stays until the plugin confirms the book ([below](#confirming-received-books)).
+- **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the flag is cleared once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+
+## Confirming received books
+
+Once a file is complete and in place, `POST /device/received` clears its flag:
+
+```json
+{ "format": 1, "books": ["fedcba9876543210fedcba9876543210"] }
+```
+
+- `books`: KOReader's partial MD5 of each file, as in the [inventory](#inventory). 5,000 entries and 1 MB at most.
+- Response: `200` with `{ "received": 1 }`, the number of distinct fingerprints sent. It does not tell which ones match a book.
+- Only the flagged books of this account whose **current** file matches are affected: a book corrected in Elzevir since the download stays flagged, and its new version is sent. Sending the same confirmation again changes nothing.
+- A confirmation that could not be sent must be kept and sent again **before** the catalog is read, otherwise the book is downloaded twice.
+
+| Status | Meaning |
+|---|---|
+| `400` | invalid JSON, unknown field, other `format`, malformed fingerprint, more than 5,000 entries |
+| `401`, `403` | wrong credentials; no HTTPS, or temporary password |
+| `404` | server older than this route: it ignored the header and has already cleared the flag |
+| `413`, `415` | body over 1 MB; content type other than `application/json` |
+| `429` | too many failed logins, or more than 60 confirmations in 15 minutes (`Retry-After` gives the delay in seconds) |
+
+Full rules: [`SPEC-ACCUSE-RECEPTION.md`](SPEC-ACCUSE-RECEPTION.md) (French).
 
 ## Identifying the e-reader
 
@@ -117,4 +142,4 @@ Nothing in the answer tells whether another account already had the file. A dele
 
 ## Temporary passwords
 
-While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory and the sent books (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password.
+While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory, the confirmations and the sent books (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password.

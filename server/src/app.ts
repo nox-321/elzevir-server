@@ -26,6 +26,7 @@ import { createInventoriesRouter, createInventoryRouter } from './routes/invento
 import { createKosyncRouter } from './routes/kosync.js';
 import { createOpdsRouter } from './routes/opds.js';
 import { createReadingRouter } from './routes/reading.js';
+import { createReceiptsRouter } from './routes/receipts.js';
 import { createShelvesRouter } from './routes/shelves.js';
 import { createTrashRouter } from './routes/trash.js';
 import { createUsersRouter } from './routes/users.js';
@@ -52,6 +53,8 @@ export interface AppDeps {
   inventoryLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des livres envoyés par la liseuse. */
   deviceBooksLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des accusés de réception de la liseuse. */
+  receiptLimiter?: AttemptLimiter;
 }
 
 /** Recherches et couvertures (aperçu, enregistrement) par quart d'heure et par utilisateur. */
@@ -65,6 +68,9 @@ const MAX_INVENTORY_UPLOADS = 60;
 
 /** Livres envoyés par la liseuse par quart d'heure et par utilisateur. */
 const MAX_DEVICE_BOOKS = 300;
+
+/** Accusés de réception par quart d'heure et par utilisateur : un par synchronisation, deux si le précédent s'est perdu. */
+const MAX_RECEIPTS = 60;
 
 const CONTENT_SECURITY_POLICY =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
@@ -138,7 +144,7 @@ export function createApp(deps: AppDeps): Express {
     requireAdmin,
     createUsersRouter({ users, progress, booksDir: config.booksDir, coversDir: config.coversDir }),
   );
-  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires et envois de livres : sert à diagnostiquer un client (KOReader) à distance.
+  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires, envois et accusés de réception de livres : sert à diagnostiquer un client (KOReader) à distance.
   app.get('/api/admin/opds-log', requireAdmin, (req, res) => {
     const raw = req.query['limit'];
     const limit = typeof raw === 'string' ? Number(raw) : 100;
@@ -182,6 +188,16 @@ export function createApp(deps: AppDeps): Express {
       progress,
       limiter,
       uploadLimiter: deps.deviceBooksLimiter ?? new AttemptLimiter(MAX_DEVICE_BOOKS),
+    }),
+  );
+  app.use(
+    '/device/received',
+    createReceiptsRouter({
+      config,
+      users,
+      books,
+      limiter,
+      uploadLimiter: deps.receiptLimiter ?? new AttemptLimiter(MAX_RECEIPTS),
     }),
   );
   app.use(createKosyncRouter({ config, users, progress, limiter: kosyncLimiter }));

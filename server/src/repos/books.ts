@@ -913,6 +913,22 @@ export class BooksRepo {
     return result.changes > 0;
   }
 
+  /**
+   * La liseuse confirme avoir reçu ces fichiers (empreintes partielles, en minuscules) : même effet que `markSent` pour les
+   * livres marqués de ce compte. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer.
+   */
+  markDelivered(ownerId: number, partialHashes: Iterable<string>): void {
+    this.db
+      .prepare<{ ownerId: number; hashes: string }>(
+        `UPDATE library_entries SET sync_enabled = 0, sent_at = datetime('now')
+          WHERE sync_enabled = 1 AND id IN (
+            SELECT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND h.hash_md5 = b.file_hash_md5
+             WHERE b.user_id = @ownerId AND b.deleted_at IS NULL
+               AND h.partial_md5 IN (SELECT value FROM json_each(@hashes)))`,
+      )
+      .run({ ownerId, hashes: JSON.stringify([...partialHashes]) });
+  }
+
   /** Le compte a téléchargé cette version : elle reste reconnue sur sa liseuse, quoi que devienne le livre. */
   markReceived(ownerId: number, hashMd5: string): void {
     this.db

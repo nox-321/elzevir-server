@@ -113,6 +113,9 @@ export const fr = {
   'inventory.hash': 'empreinte invalide (32 chiffres hexadécimaux attendus).',
   'inventory.notFound': 'Liseuse introuvable.',
 
+  'receipt.httpsRequired': "L'accusé de réception de la liseuse exige une connexion HTTPS.",
+  'receipt.tooMany': "Trop d'accusés de réception envoyés. Réessayez dans quelques minutes.",
+
   'backup.httpsRequired': 'La sauvegarde des réglages exige une connexion HTTPS.',
   'backup.tooMany': 'Trop de sauvegardes. Réessayez dans quelques minutes.',
   'backup.notFound': 'Sauvegarde introuvable.',

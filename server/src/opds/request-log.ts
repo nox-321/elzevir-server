@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 /**
- * Journal circulaire des requêtes des liseuses (OPDS, kosync, sauvegardes, inventaires et envois de livres).
+ * Journal circulaire des requêtes des liseuses (OPDS, kosync, sauvegardes, inventaires, envois et accusés de réception de livres).
  *
  * Deux sorties :
  *  1. une ligne compacte sur stdout, visible dans les logs du conteneur (Dokploy) ;

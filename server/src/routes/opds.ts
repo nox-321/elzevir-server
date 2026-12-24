@@ -387,13 +387,14 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
     res.setHeader('Content-Disposition', `attachment; filename="${safeAttachmentFilename(book.file_path)}"`);
     res.setHeader('Cache-Control', 'private, must-revalidate');
     if (req.method === 'GET') {
-      // `finish` signifie « toute la réponse est remise au système », pas « reçue » : une coupure n'est détectée que si
-      // le fichier dépasse les tampons réseau (quelques Mo). Remède dans l'autre cas : recocher le livre.
+      // `finish` signifie « toute la réponse est remise au système », pas « reçue » : une coupure à la fin d'un petit fichier
+      // passe inaperçue. Le module Elzevir annonce donc qu'il confirmera (`/device/received`) : le livre reste marqué d'ici là.
+      const willConfirm = req.get('x-elzevir-ack') === '1';
       res.on('finish', () => {
         if (res.statusCode !== 200) return;
         try {
           books.markReceived(owner, book.file_hash_md5);
-          if (isKoreader(req)) books.markSent(owner, id);
+          if (isKoreader(req) && !willConfirm) books.markSent(owner, id);
         } catch (error) {
           console.error(`[opds] Livre #${id} envoyé, mais non marqué comme tel :`, error);
         }

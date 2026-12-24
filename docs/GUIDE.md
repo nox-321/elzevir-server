@@ -91,7 +91,7 @@ Any e-reader running KOReader works with its built-in OPDS and "Progress sync" p
 
 [**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, and the inventory of the books on the e-reader. Installation is described in its repository.
 
-It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory` and `/device/books`: see [`COMPANION.md`](COMPANION.md).
+It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/received` and `/device/books`: see [`COMPANION.md`](COMPANION.md).
 
 ## Development
 

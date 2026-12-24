@@ -1,5 +1,8 @@
 # SPEC — Décocher « Synchroniser » après envoi à la liseuse
 
+> Depuis le module 1.1.1, le livre n'est décoché qu'une fois reçu : [`SPEC-ACCUSE-RECEPTION.md`](SPEC-ACCUSE-RECEPTION.md).
+> Ce qui suit reste vrai pour un téléchargement sans l'en-tête `X-Elzevir-Ack`.
+
 ## Pourquoi (lu dans `opds.koplugin` de KOReader `v2026.07.1`)
 
 - La synchro normale parcourt `/opds/recent` (tri par date d'**ajout**) et s'arrête au dernier livre connu

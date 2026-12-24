@@ -1,8 +1,8 @@
-import { useId, useSyncExternalStore } from 'react';
+import { useId } from 'react';
 import { formatPercent } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
-import { getThemeChoice, setThemeChoice, subscribeToThemeChoice, THEME_CHOICES } from '../theme';
 import { ReaderPanel } from './ReaderPanel';
+import { ChoiceSetting, Shortcuts, ThemeSetting } from './SettingsParts';
 import { FONT_SIZES, stepFontSize, type ReaderFlow, type ReaderSettings } from './settings';
 
 const FLOWS: readonly ReaderFlow[] = ['paginated', 'scrolled'];
@@ -17,7 +17,6 @@ interface SettingsPanelProps {
 export function SettingsPanel({ settings, fixedLayout, onChange, onClose }: SettingsPanelProps) {
   const t = useTranslate();
   const id = useId();
-  const theme = useSyncExternalStore(subscribeToThemeChoice, getThemeChoice);
   const { fontSize, flow } = settings;
   const shortcuts: ReadonlyArray<[keys: string, action: string]> = [
     ['← →', t('reader.shortcut.turn')],
@@ -60,39 +59,16 @@ export function SettingsPanel({ settings, fixedLayout, onChange, onClose }: Sett
                 </button>
               </div>
             </div>
-            <div role="group" aria-labelledby={`${id}-flow`}>
-              <h3 id={`${id}-flow`}>{t('reader.flow')}</h3>
-              <div className="segmented">
-                {FLOWS.map((value) => (
-                  <button key={value} type="button" className="segmented-btn" aria-pressed={flow === value} onClick={() => onChange({ flow: value })}>
-                    {t(`reader.flow.${value}`)}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ChoiceSetting
+              title={t('reader.flow')}
+              choices={FLOWS.map((value) => ({ value, label: t(`reader.flow.${value}`) }))}
+              value={flow}
+              onChange={(value) => onChange({ flow: value })}
+            />
           </>
         )}
-        <div role="group" aria-labelledby={`${id}-theme`}>
-          <h3 id={`${id}-theme`}>{t('theme.title')}</h3>
-          <div className="segmented">
-            {THEME_CHOICES.map((value) => (
-              <button key={value} type="button" className="segmented-btn" aria-pressed={theme === value} onClick={() => setThemeChoice(value)}>
-                {t(`theme.${value}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="reader-shortcuts">
-          <h3>{t('reader.shortcuts')}</h3>
-          <dl>
-            {shortcuts.map(([keys, action]) => (
-              <div key={keys}>
-                <dt>{keys}</dt>
-                <dd>{action}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        <ThemeSetting />
+        <Shortcuts shortcuts={shortcuts} />
       </div>
     </ReaderPanel>
   );

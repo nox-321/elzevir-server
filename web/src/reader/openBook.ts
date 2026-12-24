@@ -3,9 +3,7 @@ import { BlobReader, BlobWriter, configure, ZipReader } from '@foliate/vendor/zi
 import { t } from '../i18n/language';
 import { decodeText, isProtected, relativeFontSizes, safeMediaType } from './content';
 import { messagePage, sanitizeDocument } from './sanitize';
-
-/** Erreur dont le message est destiné au lecteur. */
-export class BookError extends Error {}
+import { BookError } from './status';
 
 /** Les Workers de zip.js sont des `blob:` : la politique de sécurité les refuse, et ils sont inutiles ici. */
 configure({ useWebWorkers: false });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 
 /** MD5 des octets d'un fichier, lu en flux (ETag OPDS, détection de doublons, alias). */
 export async function md5File(filePath: string): Promise<string> {
@@ -24,23 +24,28 @@ export const PARTIAL_MD5_OFFSETS: readonly number[] = [
  * 1 024 octets, arrêt à la première position située au-delà de la fin du fichier. C'est l'identifiant kosync.
  */
 export async function partialMd5File(filePath: string): Promise<string> {
-  const hash = createHash('md5');
   const handle = await open(filePath, 'r');
   try {
-    const { size } = await handle.stat();
-    const buffer = Buffer.alloc(PARTIAL_MD5_SAMPLE_BYTES);
-    for (const offset of PARTIAL_MD5_OFFSETS) {
-      if (offset >= size) break;
-      let filled = 0;
-      while (filled < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, offset + filled);
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      hash.update(buffer.subarray(0, filled));
-    }
+    return await partialMd5Handle(handle);
   } finally {
     await handle.close();
+  }
+}
+
+/** Comme `partialMd5File`, pour un fichier déjà ouvert. */
+export async function partialMd5Handle(handle: FileHandle): Promise<string> {
+  const hash = createHash('md5');
+  const { size } = await handle.stat();
+  const buffer = Buffer.alloc(PARTIAL_MD5_SAMPLE_BYTES);
+  for (const offset of PARTIAL_MD5_OFFSETS) {
+    if (offset >= size) break;
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, offset + filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    hash.update(buffer.subarray(0, filled));
   }
   return hash.digest('hex');
 }

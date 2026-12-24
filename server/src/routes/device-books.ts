@@ -1,11 +1,11 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { ingestEpub } from '../epub/ingest.js';
+import { ingestBook } from '../epub/ingest.js';
 import type { EpubContext } from '../epub/types.js';
 import { removeQuiet } from '../lib/atomic.js';
 import { HttpError } from '../lib/errors.js';
 import { AlreadyInLibraryError } from '../repos/books.js';
 import type { ProgressRepo } from '../repos/progress.js';
-import { createEpubUpload } from './books.js';
+import { createBookUpload } from './books.js';
 import { countUpload, createDeviceRouter, currentUserId, refuseBrowser, type DeviceRouterDeps } from './device.js';
 
 const UNREADABLE_FORM = /^(Unexpected end of (form|file)|Malformed part header|Multipart: Boundary not found|Request (aborted|closed))$/;
@@ -22,7 +22,7 @@ export function createDeviceBooksRouter({ epub, progress, ...deps }: DeviceBooks
       '/',
       refuseBrowser,
       countUpload(deps.uploadLimiter, 'deviceBooks.tooMany'),
-      createEpubUpload(epub.tmpDir),
+      createBookUpload(epub.tmpDir),
       async (req, res) => {
         const file = req.file;
         if (!file) throw new HttpError(400, 'upload.missing');
@@ -35,7 +35,7 @@ export function createDeviceBooksRouter({ epub, progress, ...deps }: DeviceBooks
         }
         try {
           const upload = { ownerId: owner, uploadPath: file.path, originalName: file.originalname, fromDevice: true, force: req.body?.force === '1' };
-          const added = await ingestEpub(epub, upload);
+          const added = await ingestBook(epub, upload);
           if (added.restored) {
             res.json({ status: 'restored' });
             return;

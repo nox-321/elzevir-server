@@ -50,6 +50,8 @@ export function EnrichScreen({ bookId, onCancel, onApplied, onUnauthorized }: En
         </div>
       ) : book && !book.can_edit ? (
         <p className="muted">{t('detail.received')}</p>
+      ) : book?.format === 'cbz' ? (
+        <p className="muted">{t('enrich.comic')}</p>
       ) : book ? (
         <EnrichForm key={book.id} book={book} onCancel={onCancel} onApplied={onApplied} onUnauthorized={onUnauthorized} />
       ) : (

@@ -120,6 +120,7 @@ export function BookCard({
               src={book.has_cover ? api.coverUrl(book) : null}
               title={book.title}
               authors={authors}
+              format={book.format}
               compact={view === 'list'}
               lazy
             />

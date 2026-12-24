@@ -48,7 +48,7 @@ export function failureReason(status: number): string | null {
     case 415:
       return 'unsupported_type';
     case 422:
-      return 'invalid_epub';
+      return 'invalid_book';
     case 429:
       return 'rate_limited';
     default:

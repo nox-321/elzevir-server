@@ -34,6 +34,7 @@ export const fr = {
   'validation.language': 'code de langue invalide (ex. « fr », « en »).',
   'validation.isbn': 'ISBN-10 ou ISBN-13 valide attendu.',
   'validation.date': 'date attendue au format AAAA, AAAA-MM ou AAAA-MM-JJ.',
+  'validation.page': 'page au-delà de la dernière.',
   'validation.cfi': 'position CFI attendue.',
   'validation.shelfNameEmpty': 'le nom ne peut pas être vide.',
   'validation.shelfNameTooLong': 'le nom ne doit pas dépasser 60 caractères.',
@@ -44,7 +45,8 @@ export const fr = {
   'upload.tooLarge': 'Fichier trop volumineux (maximum {max} Mo).',
   'upload.invalid': 'Envoi de fichier invalide (champ multipart « file » attendu, un seul fichier).',
   'upload.missing': 'Aucun fichier reçu (champ multipart « file » attendu).',
-  'upload.epubOnly': 'Seuls les fichiers EPUB (.epub) sont acceptés.',
+  'upload.unsupported': 'Seuls les fichiers EPUB (.epub) et CBZ (.cbz) sont acceptés.',
+  'upload.cbr': "Le format CBR (archive RAR) n'est pas accepté : convertissez ce fichier en CBZ.",
 
   'book.notFound': 'Livre introuvable.',
   'book.notFoundInTrash': 'Livre introuvable dans la corbeille.',
@@ -57,6 +59,8 @@ export const fr = {
   'book.deleteForbidden': 'Seuls le compte qui a ajouté ce livre et les administrateurs peuvent le supprimer.',
   'book.commonLibrary': 'La bibliothèque est commune à tous les comptes : il n\'y a rien à partager.',
   'book.fileNotFound': 'Fichier introuvable.',
+  'book.pageNotFound': 'Page introuvable.',
+  'book.pageUnreadable': "Cette page n'est pas une image lisible.",
   'book.coverNotFound': 'Couverture introuvable.',
 
   'shelf.notFound': 'Étagère introuvable.',
@@ -68,6 +72,15 @@ export const fr = {
   'enrich.tooMany': 'Trop de recherches. Réessayez dans quelques minutes.',
   'enrich.noCover': 'Aucune couverture trouvée par cette source. Relancez la recherche.',
   'enrich.coverFailed': "La couverture n'a pas pu être téléchargée.",
+  'enrich.cbz': 'La recherche de métadonnées ne porte pas sur les bandes dessinées (CBZ).',
+
+  'cbz.invalid': 'CBZ invalide : {reason}',
+  'cbz.notZip': "Le fichier n'est pas une archive ZIP.",
+  'cbz.unsafePath': "L'archive contient un chemin qui sort de son dossier.",
+  'cbz.listingTooLarge': "La liste des fichiers de l'archive est démesurée.",
+  'cbz.unpackedTooLarge': "Le contenu décompressé de l'archive est démesuré.",
+  'cbz.noPage': "L'archive ne contient aucune image JPEG, PNG, WebP ou GIF.",
+  'cbz.notComic': "L'archive contient surtout autre chose que des images.",
 
   'epub.invalid': 'EPUB invalide : {reason}',
   'epub.unknownError': 'erreur inconnue',

@@ -1,10 +1,13 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { basicUsername, createBasicAuth } from '../auth/basic.js';
 import type { AttemptLimiter } from '../auth/bruteforce.js';
+import { openComic } from '../cbz/stream.js';
 import type { Config } from '../config.js';
+import { FORMATS } from '../formats.js';
 import type { LanguageCode } from '../i18n/languages.js';
 import { accountLanguage } from '../i18n/request.js';
 import { msg } from '../i18n/text.js';
@@ -13,7 +16,6 @@ import { requireHttps } from '../lib/https.js';
 import { createRequestLog } from '../opds/request-log.js';
 import { OpdsSlugCache } from '../opds/slug-cache.js';
 import {
-  EPUB_MIME,
   OPDS_ACQ_TYPE,
   OPDS_NAV_TYPE,
   OPENSEARCH_TYPE,
@@ -25,7 +27,7 @@ import {
   toHttpDate,
   type NavigationEntry,
 } from '../opds/xml.js';
-import { BOOK_STATUSES, type BookPage, type BookStatus, type BooksRepo } from '../repos/books.js';
+import { BOOK_STATUSES, type BookPage, type BookRecord, type BookStatus, type BooksRepo } from '../repos/books.js';
 import type { UsersRepo } from '../repos/users.js';
 
 export const OPDS_PAGE_SIZE = 50;
@@ -131,8 +133,7 @@ function resolveInside(rootDir: string, relativePath: string): string | null {
 }
 
 function safeAttachmentFilename(filePath: string): string {
-  const base = path.basename(filePath).replace(/["\\\r\n]/g, '_');
-  return base || 'livre.epub';
+  return path.basename(filePath).replace(/["\\\r\n]/g, '_');
 }
 
 function isBookStatus(value: string): value is BookStatus {
@@ -140,11 +141,11 @@ function isBookStatus(value: string): value is BookStatus {
 }
 
 function streamFile(req: Request, res: Response, next: NextFunction, filePath: string): void {
-  if (req.method === 'HEAD') {
-    res.status(200).end();
-    return;
-  }
-  const stream = createReadStream(filePath);
+  if (req.method === 'HEAD') res.status(200).end();
+  else send(res, next, createReadStream(filePath));
+}
+
+function send(res: Response, next: NextFunction, stream: Readable): void {
   stream.on('error', (error) => {
     if (!res.headersSent) next(error);
     else res.destroy(error);
@@ -362,12 +363,16 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
   });
 
   const handleDownload: RequestHandler = async (req, res, next) => {
-    const match = /^([1-9]\d*)\.epub$/.exec(paramString(req, 'file') ?? '');
+    const match = /^([1-9]\d*)\.([a-z]+)$/.exec(paramString(req, 'file') ?? '');
     const id = parsePositiveId(match?.[1]);
     if (id === null) throw new HttpError(404, 'book.notFound');
     const owner = ownerId(req);
-    const book = books.findById(owner, id, { onlySync: true });
-    if (!book) throw new HttpError(404, 'book.notFound');
+    const findBook = (): BookRecord => {
+      const found = books.findById(owner, id, { onlySync: true });
+      if (!found || match?.[2] !== found.format) throw new HttpError(404, 'book.notFound');
+      return found;
+    };
+    let book = findBook();
 
     const filePath = resolveInside(config.booksDir, book.file_path);
     if (!filePath) throw new HttpError(404, 'book.fileNotFound');
@@ -380,7 +385,18 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
     }
     if (!fileStat.isFile()) throw new HttpError(404, 'book.fileNotFound');
 
-    res.setHeader('Content-Type', EPUB_MIME);
+    let comic: Readable | undefined;
+    if (book.format === 'cbz' && req.method === 'GET') {
+      ({ book, stream: comic } = await openComic(books, config.booksDir, findBook));
+      // Client parti pendant l'attente d'une écriture : rien ne lirait ce flux, ni ne le fermerait.
+      if (res.destroyed) {
+        comic.destroy();
+        return;
+      }
+    }
+    const { file_hash_md5: hash } = book;
+
+    res.setHeader('Content-Type', FORMATS[book.format].mime);
     res.setHeader('Content-Length', String(book.file_size));
     res.setHeader('ETag', `"${book.file_hash_md5}"`);
     res.setHeader('Last-Modified', toHttpDate(book.updated_at));
@@ -393,14 +409,15 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
       res.on('finish', () => {
         if (res.statusCode !== 200) return;
         try {
-          books.markReceived(owner, book.file_hash_md5);
+          books.markReceived(owner, hash);
           if (isKoreader(req) && !willConfirm) books.markSent(owner, id);
         } catch (error) {
           console.error(`[opds] Livre #${id} envoyé, mais non marqué comme tel :`, error);
         }
       });
     }
-    streamFile(req, res, next, filePath);
+    if (comic) send(res, next, comic);
+    else streamFile(req, res, next, filePath);
   };
 
   router.route('/download/:file').get(handleDownload).head(handleDownload);

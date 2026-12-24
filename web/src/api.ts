@@ -9,6 +9,8 @@ export type BookStatus = 'to_read' | 'reading' | 'read' | 'archived';
 
 export const BOOK_STATUS_LIST: readonly BookStatus[] = ['to_read', 'reading', 'read', 'archived'];
 
+export type BookFormat = 'epub' | 'cbz';
+
 /** Réglages du compte, valables sur tous ses appareils. */
 export interface AccountSettings {
   /** Vaut aussi pour le catalogue OPDS. */
@@ -76,6 +78,7 @@ export interface TrashBook {
   id: number;
   title: string;
   authors: Author[];
+  format: BookFormat;
   deleted_at: string;
   purge_at: string;
 }
@@ -94,6 +97,11 @@ export interface Book {
   description: string | null;
   file_hash_md5: string;
   file_size: number;
+  format: BookFormat;
+  /** Sens de lecture d'une bande dessinée, `null` s'il n'est pas connu. */
+  reading_direction: 'ltr' | 'rtl' | null;
+  /** Faux si la fiche corrigée n'a pas pu être écrite dans le fichier : la liseuse garde l'ancienne. */
+  details_in_file: boolean;
   has_cover: boolean;
   status: BookStatus;
   status_source: 'manual' | 'kosync';
@@ -178,6 +186,7 @@ export interface BookListParams {
   q?: string;
   share?: ShareFilter;
   device?: DeviceFilter;
+  format?: BookFormat;
 }
 
 export interface BookPatch {
@@ -199,6 +208,12 @@ export interface WebLocator {
   cfi: string;
 }
 
+/** Position dans une bande dessinée ; `page` commence à 1. */
+export interface ComicLocator {
+  page: number;
+  pages: number;
+}
+
 export interface ReadingPosition {
   /** De 0 à 1, dans tout le livre. */
   percentage: number;
@@ -209,6 +224,12 @@ export interface ReadingPosition {
 export interface ReadingState {
   web: (ReadingPosition & { updated_at: number }) | null;
   device: BookProgress | null;
+}
+
+export interface ComicState {
+  web: { percentage: number; locator: ComicLocator; updated_at: number } | null;
+  /** `page` : numéro donné par la liseuse, dans son propre compte ; `null` s'il est illisible. */
+  device: (BookProgress & { page: number | null }) | null;
 }
 
 export type EnrichSource = 'openlibrary' | 'googlebooks';
@@ -305,7 +326,8 @@ function parseError(status: number, body: string): ApiError {
     }
   } catch {
     if (status === 413) {
-      message = t('error.fileTooLarge', { max: 100 });
+      // Sans texte du serveur, le refus vient d'un proxy placé devant lui, dont la limite n'est pas connue.
+      message = t('error.tooLargeForProxy');
     } else if (status >= 500) {
       message = t('error.server');
     }
@@ -316,6 +338,17 @@ function parseError(status: number, body: string): ApiError {
 /** Annonce la langue affichée, pour que le serveur traduise ses erreurs ; le compte l'emporte s'il en a choisi une. */
 function languageHeader(): { 'Accept-Language': string } {
   return { 'Accept-Language': getLanguage() };
+}
+
+async function requestBlob(url: string, signal?: AbortSignal): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(url, { credentials: 'same-origin', headers: languageHeader(), ...(signal ? { signal } : {}) });
+    if (response.ok) return await response.blob();
+  } catch {
+    throw new ApiError(0, t('error.network'));
+  }
+  throw parseError(response.status, await response.text());
 }
 
 async function requestJson<T>(url: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<T> {
@@ -418,6 +451,7 @@ export const api = {
     if (params.q && params.q.trim() !== '') query.set('q', params.q.trim());
     if (params.share) query.set('share', params.share);
     if (params.device) query.set('device', params.device);
+    if (params.format) query.set('format', params.format);
     const suffix = query.toString();
     return requestJson<BookListResponse>(suffix ? `/api/books?${suffix}` : '/api/books');
   },
@@ -498,15 +532,20 @@ export const api = {
     });
   },
 
-  async bookFile(id: number): Promise<Blob> {
-    let response: Response;
-    try {
-      response = await fetch(`/api/books/${id}/file`, { credentials: 'same-origin', headers: languageHeader() });
-      if (response.ok) return await response.blob();
-    } catch {
-      throw new ApiError(0, t('error.network'));
-    }
-    throw parseError(response.status, await response.text());
+  bookFile(id: number): Promise<Blob> {
+    return requestBlob(`/api/books/${id}/file`);
+  },
+
+  async comicPageCount(id: number): Promise<number> {
+    return (await requestJson<{ count: number }>(`/api/books/${id}/pages`)).count;
+  },
+
+  comicPage(id: number, page: number, signal: AbortSignal): Promise<Blob> {
+    return requestBlob(`/api/books/${id}/pages/${page}`, signal);
+  },
+
+  comicState(id: number): Promise<ComicState> {
+    return requestJson<ComicState>(`/api/books/${id}/progress`);
   },
 
   readingState(id: number): Promise<ReadingState> {
@@ -514,7 +553,7 @@ export const api = {
   },
 
   /** `keepalive` : la requête survit à la fermeture de la page. */
-  async saveReadingPosition(id: number, position: ReadingPosition, keepalive: boolean): Promise<void> {
+  async saveReadingPosition(id: number, position: ReadingPosition | { locator: ComicLocator }, keepalive: boolean): Promise<void> {
     await requestJson(`/api/books/${id}/progress`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

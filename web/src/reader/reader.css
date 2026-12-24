@@ -278,3 +278,99 @@ button.toc-item:hover {
     border-left: 1px solid var(--border);
   }
 }
+
+/* Bandes dessinées : une page à la fois, qui défile si elle dépasse. */
+
+.comic-view {
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  /* Sans l'agrandissement par double appui, qui retarderait chaque page tournée ; le pincement reste possible. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* `margin: auto` centre la page sans rien cacher quand elle dépasse, au contraire de `justify-content`. */
+.comic-image {
+  display: block;
+  flex: none;
+  margin: auto;
+  -webkit-touch-callout: none;
+}
+
+.comic-view--width .comic-image {
+  width: 100%;
+  height: auto;
+}
+
+.comic-view--height .comic-image {
+  width: auto;
+  max-width: none;
+  height: 100%;
+}
+
+.comic-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin: auto;
+  padding: 4rem 1.5rem;
+  text-align: center;
+}
+
+.comic-note .btn {
+  text-decoration: none;
+}
+
+/* Rien ne clignote quand la page arrive vite. */
+.comic-note--loading {
+  animation: comic-note-in 0s 400ms backwards;
+}
+
+@keyframes comic-note-in {
+  from {
+    visibility: hidden;
+  }
+}
+
+.comic-bar {
+  height: calc(var(--bar) + 12px + var(--safe-bottom));
+}
+
+.reader--comic .reader-messages {
+  bottom: calc(var(--bar) + 12px + var(--safe-bottom) + 0.5rem);
+}
+
+.comic-bar[dir='rtl'] .reader-previous svg {
+  transform: none;
+}
+
+.comic-bar[dir='rtl'] .reader-next svg {
+  transform: rotate(180deg);
+}
+
+.comic-place {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 640px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.comic-place input {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.comic-bar .btn-plain:disabled {
+  opacity: 0.35;
+}

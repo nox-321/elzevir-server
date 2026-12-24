@@ -25,7 +25,8 @@ export type LibraryMode = (typeof LIBRARY_MODES)[number];
  */
 export const LIBRARY = `(
   SELECT v.id, v.user_id, v.book_id, v.title, v.sort_title, v.authors_json, v.series, v.series_index, v.language, v.isbn,
-         v.publisher, v.published_date, v.description, v.file_path, v.file_hash_md5, v.file_size, v.cover_path,
+         v.publisher, v.published_date, v.description, v.file_path, v.file_hash_md5, v.file_size, v.cover_path, v.format, v.reading_direction,
+         v.details_in_file,
          v.status, v.status_source, v.sync_enabled, v.sent_at, v.since_md5, v.added_at, v.updated_at,
          v.shared, v.held, v.shared_elsewhere, v.trashed_at,
          CASE WHEN v.held OR v.shared_elsewhere THEN NULL ELSE v.trashed_at END AS deleted_at,
@@ -35,6 +36,7 @@ export const LIBRARY = `(
     FROM (
       SELECT e.id, e.user_id, e.book_id, b.title, b.sort_title, b.authors_json, b.series, b.series_index, b.language,
              b.isbn, b.publisher, b.published_date, b.description, b.file_path, b.file_hash_md5, b.file_size, b.cover_path,
+             b.format, b.reading_direction, b.details_in_file,
              e.status, e.status_source, e.sync_enabled, e.sent_at, e.since_md5, e.added_at, e.shared, m.mode,
              MAX(b.updated_at, e.updated_at) AS updated_at,
              e.held_at IS NOT NULL AND e.deleted_at IS NULL AS held,

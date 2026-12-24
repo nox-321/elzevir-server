@@ -10,7 +10,7 @@ import { parseReadPath } from '../routes';
 import '../styles.css';
 import { startThemeSync } from '../theme';
 import './reader.css';
-import { ReaderApp } from './ReaderApp';
+import { ReaderRoot } from './ReaderRoot';
 import { installSandboxFilter } from './sandbox';
 
 const rootElement = document.getElementById('root');
@@ -24,6 +24,6 @@ installSandboxFilter();
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ReaderApp bookId={parseReadPath(window.location.pathname)} />
+    <ReaderRoot bookId={parseReadPath(window.location.pathname)} />
   </StrictMode>,
 );

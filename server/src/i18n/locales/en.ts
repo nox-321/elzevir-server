@@ -33,6 +33,7 @@ export const en: Messages = {
   'validation.language': 'invalid language code (e.g. “fr”, “en”).',
   'validation.isbn': 'a valid ISBN-10 or ISBN-13 is expected.',
   'validation.date': 'a date in YYYY, YYYY-MM or YYYY-MM-DD format is expected.',
+  'validation.page': 'page beyond the last one.',
   'validation.cfi': 'a CFI position is expected.',
   'validation.shelfNameEmpty': 'the name cannot be empty.',
   'validation.shelfNameTooLong': 'the name cannot exceed 60 characters.',
@@ -43,7 +44,8 @@ export const en: Messages = {
   'upload.tooLarge': 'File too large ({max} MB maximum).',
   'upload.invalid': 'Invalid file upload (multipart field “file” expected, one file only).',
   'upload.missing': 'No file received (multipart field “file” expected).',
-  'upload.epubOnly': 'Only EPUB files (.epub) are accepted.',
+  'upload.unsupported': 'Only EPUB (.epub) and CBZ (.cbz) files are accepted.',
+  'upload.cbr': 'The CBR format (RAR archive) is not accepted: convert this file to CBZ.',
 
   'book.notFound': 'Book not found.',
   'book.notFoundInTrash': 'Book not found in the trash.',
@@ -56,6 +58,8 @@ export const en: Messages = {
   'book.deleteForbidden': 'Only the account that added this book and administrators can delete it.',
   'book.commonLibrary': 'The library is common to all accounts: there is nothing to share.',
   'book.fileNotFound': 'File not found.',
+  'book.pageNotFound': 'Page not found.',
+  'book.pageUnreadable': 'This page is not a readable image.',
   'book.coverNotFound': 'Cover not found.',
 
   'shelf.notFound': 'Shelf not found.',
@@ -67,6 +71,15 @@ export const en: Messages = {
   'enrich.tooMany': 'Too many lookups. Try again in a few minutes.',
   'enrich.noCover': 'This source found no cover. Run the lookup again.',
   'enrich.coverFailed': 'The cover could not be downloaded.',
+  'enrich.cbz': 'Metadata search does not cover comics (CBZ).',
+
+  'cbz.invalid': 'Invalid CBZ: {reason}',
+  'cbz.notZip': 'The file is not a ZIP archive.',
+  'cbz.unsafePath': 'The archive contains a path that leaves its folder.',
+  'cbz.listingTooLarge': 'The list of files in the archive is far too large.',
+  'cbz.unpackedTooLarge': 'The unpacked content of the archive is far too large.',
+  'cbz.noPage': 'The archive contains no JPEG, PNG, WebP or GIF image.',
+  'cbz.notComic': 'The archive mostly contains something other than images.',
 
   'epub.invalid': 'Invalid EPUB: {reason}',
   'epub.unknownError': 'unknown error',

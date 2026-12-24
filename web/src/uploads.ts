@@ -1,3 +1,4 @@
+import type { BookFormat } from './api';
 import { formatPercent } from './format';
 import { t } from './i18n/language';
 
@@ -16,6 +17,18 @@ export interface UploadItem {
 
 export function isEpubName(fileName: string): boolean {
   return /\.epub$/i.test(fileName);
+}
+
+/** Tailles maximales du serveur, en Mo. */
+const MAX_MEGABYTES: Record<BookFormat, number> = { epub: 100, cbz: 300 };
+
+/** Raison de ne pas envoyer un fichier, d'après son nom et sa taille ; `null` s'il peut l'être. Le serveur vérifie son contenu. */
+export function refusalReason(fileName: string, size: number): string | null {
+  if (/\.cbr$/i.test(fileName)) return t('uploads.cbr');
+  const format = isEpubName(fileName) ? 'epub' : /\.cbz$/i.test(fileName) ? 'cbz' : null;
+  if (format === null) return t('uploads.unsupported');
+  const max = MAX_MEGABYTES[format];
+  return size > max * 1024 * 1024 ? t('error.fileTooLarge', { max }) : null;
 }
 
 export function uploadLabel(state: UploadState): string {

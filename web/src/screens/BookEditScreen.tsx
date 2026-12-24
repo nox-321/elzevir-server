@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError, api, formatError, type BookDetail } from '../api';
+import { ApiError, api, formatError, type Book, type BookDetail } from '../api';
 import { parseBookForm, toBookForm, type AuthorDraft, type BookForm } from '../bookForm';
 import { BackIcon, PlusIcon } from '../components/Icons';
 import { focusById } from '../focus';
@@ -9,7 +9,7 @@ import { useBookDetail } from '../useBookDetail';
 interface BookEditScreenProps {
   bookId: number;
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (book: Book) => void;
   onUnauthorized: () => void;
 }
 
@@ -95,8 +95,7 @@ function EditForm({ book, onCancel, onSaved, onUnauthorized }: Omit<BookEditScre
     setSaving(true);
     setError(null);
     try {
-      await api.updateBook(book.id, result.patch);
-      onSaved();
+      onSaved(await api.updateBook(book.id, result.patch));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();

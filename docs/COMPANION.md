@@ -12,7 +12,7 @@
 | `POST /api/auth/sync-key` | session, and the password again | setup; returns `sync_key`, shown once, and invalidates the previous key |
 | `POST /api/auth/logout` | session | end of setup |
 | `GET /opds/recent`, and the downloads it links to | HTTP Basic (account password) | downloading the flagged books |
-| `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin |
+| `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin. For a CBZ, `GET` returns the web reader's position when it is the latest (`device`: `Web`, `device_id`: `elzevir-web`, `progress`: page number) |
 | `POST /device/backups`, `GET /device/backups`, `GET /device/backups/:id` | HTTP Basic (account password) | settings backup and restore |
 | `PUT /device/inventory` | HTTP Basic (account password) | list of the books actually on the e-reader |
 | `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
@@ -103,7 +103,7 @@ Any other `format` is refused. The server keeps the last 10 backups per e-reader
 }
 ```
 
-- `books`: KOReader's partial MD5 of each file (`util.partialMD5`), the same fingerprint as for reading progress. No file name or title is sent. 5,000 entries and 1 MB at most; duplicates are ignored; an empty list means an empty e-reader.
+- `books`: KOReader's partial MD5 of each file (`util.partialMD5`), the same fingerprint as for reading progress. All versions of a corrected CBZ usually share it, since a correction only changes the end of the file. No file name or title is sent. 5,000 entries and 1 MB at most; duplicates are ignored; an empty list means an empty e-reader.
 - `device`, `device_id`, `name`, `model`: the same values as for backups (see [above](#identifying-the-e-reader)).
 - Each request **replaces** the previous inventory of that e-reader for that account. The server keeps 20 e-readers per account; beyond that, the one that has not sent anything for the longest time is forgotten.
 - Response: `200` with `{ "received": 12, "matched": 10, "unknown": 2, "unknown_books": ["…"], "removed_books": ["…"] }`, counted in distinct fingerprints.
@@ -122,7 +122,7 @@ Fingerprints are matched each time they are read, against every version of the b
 
 ## Sending books
 
-`POST /device/books` adds one EPUB to the account's library: `multipart/form-data`, one file in the field `file`, with a name ending in `.epub`, 100 MB at most. The import is the same as in the web app; the book is not flagged for the e-reader.
+`POST /device/books` adds one book to the account's library: `multipart/form-data`, one file in the field `file`, with a name ending in `.epub` (100 MB at most) or `.cbz` (300 MB). A server older than CBZ support refuses `.cbz` (`415`). The content decides, not the name. The whole request has to arrive within an hour, without a silence of more than a minute. The import is the same as in the web app; the book is not flagged for the e-reader.
 
 An optional field `force`, equal to `1`, brings back a book this account deleted. Send it only when the user asked for it. It changes nothing for other books.
 
@@ -135,7 +135,7 @@ An optional field `force`, equal to `1`, brings back a book this account deleted
 | `400` | `error` | no file, or unreadable form |
 | `401`, `403` | `error` | wrong credentials; no HTTPS, temporary password, or request sent by a web page (`Origin` header) |
 | `404` | | server older than this route |
-| `413`, `415`, `422` | `error` | file over 100 MB; name not ending in `.epub`; unreadable EPUB |
+| `413`, `415`, `422` | `error` | file over the limit of its format; name ending in neither `.epub` nor `.cbz`, or RAR archive (CBR); unreadable EPUB or CBZ |
 | `429` | `error` | too many failed logins, or more than 300 requests in 15 minutes (`Retry-After` gives the delay in seconds) |
 
 Nothing in the answer tells whether another account already had the file. A deleted book comes back with `force=1`, by restoring it from the trash or by adding it in the web app; its copies on the e-reader are then recognized again. Full rules: [`SPEC-IMPORT-LISEUSE.md`](SPEC-IMPORT-LISEUSE.md) (French).

@@ -46,7 +46,7 @@ export function AddBooksPanel({ items, onAddFiles, onOpenBook }: AddBooksPanelPr
         <input
           ref={inputRef}
           type="file"
-          accept=".epub,application/epub+zip"
+          accept=".epub,.cbz,application/epub+zip,application/vnd.comicbook+zip"
           multiple
           hidden
           onChange={handleChange}

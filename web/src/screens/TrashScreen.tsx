@@ -130,7 +130,7 @@ export function TrashScreen({ role, notify, onUnauthorized }: TrashScreenProps) 
                   <div className="trash-book">
                     <div className="trash-cover">
                       {/* Le serveur ne donne pas la couverture d'un livre supprimé. */}
-                      <BookCover src={null} title={book.title} authors={authors} compact />
+                      <BookCover src={null} title={book.title} authors={authors} format={book.format} compact />
                     </div>
                     <div className="trash-text">
                       <p className="trash-title">{book.title}</p>

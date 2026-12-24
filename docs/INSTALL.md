@@ -51,7 +51,8 @@ The proxy has to:
 
 - send `X-Forwarded-Proto: https` to the server, which `TRUST_PROXY=1` tells it to believe;
 - overwrite that header when a client sends it;
-- accept request bodies of 100 MB, the largest EPUB allowed.
+- accept request bodies of 310 MB: 300 MB for the largest comic (CBZ), plus the form around it;
+- leave time for these uploads to arrive. The server allows one hour for a book, as long as data keeps coming, and 5 minutes for any other request.
 
 [Caddy](https://caddyserver.com) does all of this by default and obtains the certificate. The whole `Caddyfile`:
 
@@ -60,6 +61,13 @@ elzevir.example.com {
 	reverse_proxy 127.0.0.1:3000
 }
 ```
+
+Other proxies need two settings, or large uploads fail:
+
+- **nginx** refuses bodies over 1 MB by default: `client_max_body_size 310m;`.
+- **Traefik** 3 cuts any request that takes more than 60 seconds to arrive. Raise `entryPoints.<name>.transport.respondingTimeouts.readTimeout` to `3600s` on the HTTPS entry point ([details](DEPLOY.md#envoi-de-gros-fichiers), in French).
+
+A service in front of your proxy may have its own limit: Cloudflare, for one, refuses bodies over 100 MB on its free plan.
 
 Check, from any computer:
 

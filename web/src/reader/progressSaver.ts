@@ -1,7 +1,5 @@
-import type { ReadingPosition } from '../api';
-
-export interface ProgressSaverOptions {
-  send: (position: ReadingPosition, keepalive: boolean) => Promise<void>;
+export interface ProgressSaverOptions<Position> {
+  send: (position: Position, keepalive: boolean) => Promise<void>;
   /** `null` après un enregistrement réussi. */
   onError: (error: unknown) => void;
   /** Attente entre le premier déplacement et l'envoi, en millisecondes. */
@@ -9,14 +7,14 @@ export interface ProgressSaverOptions {
 }
 
 /** Regroupe les enregistrements : un seul envoi à la fois, toujours avec la dernière position connue. */
-export class ProgressSaver {
-  private pending: ReadingPosition | null = null;
+export class ProgressSaver<Position> {
+  private pending: Position | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sending = false;
 
-  constructor(private readonly options: ProgressSaverOptions) {}
+  constructor(private readonly options: ProgressSaverOptions<Position>) {}
 
-  update(position: ReadingPosition): void {
+  update(position: Position): void {
     this.pending = position;
     this.schedule();
   }

@@ -2,7 +2,7 @@
 
 The details behind the [README](../README.md): every feature, the configuration, accounts, sharing, e-readers and development.
 
-A self-hosted EPUB library with an **OPDS** catalog and reading-progress sync (**kosync**) for e-readers running **KOReader**.
+A self-hosted library of EPUB books and CBZ comics with an **OPDS** catalog and reading-progress sync (**kosync**) for e-readers running **KOReader**.
 
 ## Why
 
@@ -18,10 +18,12 @@ The web interface is available in French and English; more languages can be adde
 - **Duplicates are stored once**: a file another account already has joins your library without a second copy. States, shelves, progress, trash and e-reader flags stay personal; the book's details are common, so a correction applies to every account that sees the book.
 - **Account management** for administrators, in Settings → Accounts: create accounts, reset passwords, change roles, delete accounts (the books nobody else has are taken over or erased).
 - EPUB upload with cover extraction. Metadata (title, authors, series, volume, language, ISBN…) is **written into the file**.
-- **Metadata lookup** on Open Library and Google Books, with a confidence score and field-by-field approval.
+- **CBZ comics**, 300 MB at most: the cover is the first page, and the details come from `ComicInfo.xml` (title, series, volume, authors, summary, language, reading direction…) or, failing that, from the file name (`Series - 03 - Title.cbz`). Corrections are **written into the file**: a new `ComicInfo.xml` is added at the end, the pages are neither moved nor recompressed, and fields Elzevir does not know are kept. Going back to the original details gives back the original file, byte for byte. As with an EPUB, the e-reader gets the corrected file only once you flag the book again. KOReader itself does not show `ComicInfo.xml` details (checked with 2026.07.1); other comic readers do.
+- **Metadata lookup** on Open Library and Google Books, with a confidence score and field-by-field approval. EPUB only.
 - "To read", "reading", "read" and "archived" states, shelves, multi-selection, trash.
 - List or grid view, light and dark themes, mobile and desktop.
 - **Web reader**: table of contents, text size, paginated or scrolled, resume where you left off. Scripts embedded in books are blocked.
+- **Comics in the web reader**: one page at a time, fetched from the server as you read, so the whole file is never downloaded. Fit to width or height, left to right or right to left (from `ComicInfo.xml`, or chosen for each book in that browser), next page loaded ahead. Turn pages with a tap on either side, a swipe, the keyboard or the page slider.
 - View of your **e-reader backups**.
 - **On the e-reader**: marker, filter and book details show which books are actually on each e-reader, as of its last inventory.
 
@@ -29,14 +31,17 @@ The web interface is available in French and English; more languages can be adde
 
 - **OPDS 1.2** catalog: recent additions, series, authors, states.
 - **Send to e-reader**: flagged books are downloaded at the next sync, then unflagged.
-- **Progress sync** (kosync): the e-reader reports its position and Elzevir derives the book's state. The web reader picks it up; web positions are not sent to the e-reader.
+- **Progress sync** (kosync): the e-reader reports its position and Elzevir derives the book's state. The web reader picks it up; web positions are not sent to the e-reader, except for comics (CBZ), whose pages are plain numbers: KOReader then offers to go to the page you reached in the browser, according to its own sync settings.
 - **Settings backups**: stores the KOReader settings sent by the [companion plugin](#companion-plugin), without passwords.
 - **Inventory**: the companion plugin reports which books are on the e-reader, as fingerprints only (no title or file name). Nothing is sent or deleted as a result.
-- **Books sent from the e-reader**: EPUB files missing from the library can be added from the e-reader, one by one, on request. A book you deleted from the library does not come back this way.
+- **Books sent from the e-reader**: EPUB (100 MB at most) and CBZ (300 MB) files missing from the library can be added from the e-reader, one by one, on request. CBZ files need version 1.2.0 of the companion plugin. A book you deleted from the library does not come back this way.
 
 ### Limitations
 
-- EPUB only, no format conversion.
+- EPUB (100 MB at most) and CBZ (300 MB) only, no format conversion. A CBR (RAR) has to be converted to CBZ first.
+- The web reader shows comics one page at a time, without double-page view. If KOReader counts a different number of pages (hidden macOS files, image formats Elzevir does not show), the shared position is approximate.
+- Some CBZ files cannot be changed safely (ZIP64, archive comment, data before or after the archive, or a corrected file that would exceed 300 MB). Corrections then stay in Elzevir, and the book's page says so.
+- A CBZ is refused if it holds more than 5,000 files, more than 1 GB once unpacked, an encrypted file, or mostly files other than JPEG, PNG, WebP and GIF images.
 - Books imported before duplicate detection and corrected since may not be recognized, and are then stored twice.
 - The inventory dates from the e-reader's last report. A file changed outside Elzevir is not recognized; nor is an original file uploaded before this was tracked, until it is sent again.
 - DRM-protected books (including LCP) do not open in the web reader.

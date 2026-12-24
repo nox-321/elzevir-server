@@ -1,10 +1,15 @@
-import { Router } from 'express';
+import { pipeline } from 'node:stream';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { MAX_ENTRIES } from '../cbz/archive.js';
+import { countPages, openPage } from '../cbz/pages.js';
+import { openComic } from '../cbz/stream.js';
+import { FORMATS } from '../formats.js';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { parseWith } from '../lib/validate.js';
-import type { BooksRepo } from '../repos/books.js';
-import type { ProgressRepo } from '../repos/progress.js';
+import type { BookRecord, BooksRepo } from '../repos/books.js';
+import { parsePage, type ProgressRepo, type WebProgress } from '../repos/progress.js';
 import { bookId, userId } from './books.js';
 
 export interface ReadingRouterDeps {
@@ -24,31 +29,105 @@ const positionSchema = z.strictObject({
   }),
 });
 
-/** Lecteur web : le fichier EPUB et la position de lecture. */
+/** Le pourcentage se déduit de la page : le client ne l'envoie pas. */
+const comicPositionSchema = z.strictObject({
+  locator: z
+    .strictObject({ page: z.number().int().min(1), pages: z.number().int().min(1).max(MAX_ENTRIES) })
+    .refine(({ page, pages }) => page <= pages, { message: issueKey('validation.page') }),
+});
+
+/** Une page ouverte seule dans un onglet n'a droit à rien : c'est une image. */
+const PAGE_POLICY = "default-src 'none'; sandbox";
+
+/** Lecteur web : le fichier du livre, les pages d'une bande dessinée et la position de lecture. */
 export function createReadingRouter({ books, progress, booksDir, now = Date.now }: ReadingRouterDeps): Router {
   const router = Router();
 
   // Le fichier part tel quel : rien n'en est extrait ni affiché par le serveur.
-  router.get('/:id/file', (req, res, next) => {
-    const book = books.findById(userId(req), bookId(req));
-    if (!book) throw new HttpError(404, 'book.notFound');
+  router.get('/:id/file', async (req, res, next) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const findBook = (): BookRecord => {
+      const found = books.findById(owner, id);
+      if (!found) throw new HttpError(404, 'book.notFound');
+      return found;
+    };
+    const markReceived = (hashMd5: string): void => {
+      try {
+        books.markReceived(owner, hashMd5);
+      } catch (failure) {
+        console.error(`[livres] Livre #${id} téléchargé, mais non noté comme tel :`, failure);
+      }
+    };
+    const book = findBook();
     const headers = {
-      'Content-Type': 'application/epub+zip',
+      'Content-Type': FORMATS[book.format].mime,
       'Content-Disposition': 'attachment',
       'Cache-Control': 'private, no-cache',
       'Cross-Origin-Resource-Policy': 'same-origin',
     };
-    res.sendFile(book.file_path, { root: booksDir, headers }, (error) => {
-      if (error) {
-        next(error);
+
+    if (book.format === 'cbz') {
+      res.set(headers);
+      if (req.method === 'HEAD') {
+        res.set({ 'Content-Length': String(book.file_size), ETag: `"${book.file_hash_md5}"` }).end();
         return;
       }
-      if (req.method !== 'GET' || res.statusCode !== 200) return;
-      try {
-        books.markReceived(userId(req), book.file_hash_md5);
-      } catch (failure) {
-        console.error(`[livres] Livre #${book.id} téléchargé, mais non noté comme tel :`, failure);
-      }
+      const comic = await openComic(books, booksDir, findBook);
+      res.set({ 'Content-Length': String(comic.book.file_size), ETag: `"${comic.book.file_hash_md5}"` });
+      pipeline(comic.stream, res, (error) => {
+        if (!error) markReceived(comic.book.file_hash_md5);
+        else if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[livres] Envoi du livre #${id} interrompu :`, error);
+      });
+      return;
+    }
+
+    res.sendFile(book.file_path, { root: booksDir, headers }, (error) => {
+      if (error) next(error);
+      else if (req.method === 'GET' && res.statusCode === 200) markReceived(book.file_hash_md5);
+    });
+  });
+
+  const findComic = (req: Request): BookRecord => {
+    const book = books.findById(userId(req), bookId(req));
+    if (!book) throw new HttpError(404, 'book.notFound');
+    if (book.format !== 'cbz') throw new HttpError(404, 'book.pageNotFound');
+    return book;
+  };
+
+  router.get('/:id/pages', async (req, res) => {
+    const count = await countPages(books, booksDir, findComic(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ count });
+  });
+
+  /** Une page d'une bande dessinée, numérotée à partir de 1. */
+  router.get('/:id/pages/:page', async (req, res) => {
+    const book = findComic(req);
+    const raw = req.params['page'];
+    if (!/^[1-9]\d{0,4}$/.test(raw)) throw new HttpError(404, 'book.pageNotFound');
+    // Les corrections de la fiche ne changent pas les pages : l'empreinte du fichier reçu suffit à les désigner.
+    const etag = `"${books.findOriginalMd5(book.book_id) ?? book.file_hash_md5}-${raw}"`;
+    const cache = { ETag: etag, 'Cache-Control': 'private, no-cache' };
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).set(cache).end();
+      return;
+    }
+    const page = await openPage(books, booksDir, book, Number(raw));
+    res.set({
+      ...cache,
+      'Content-Type': page.type,
+      'Content-Length': String(page.size),
+      'Content-Security-Policy': PAGE_POLICY,
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    });
+    if (req.method === 'HEAD') {
+      page.stream.destroy();
+      res.end();
+      return;
+    }
+    pipeline(page.stream, res, (error) => {
+      if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[livres] Envoi d'une page du livre #${book.id} interrompu :`, error);
     });
   });
 
@@ -56,19 +135,37 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
   router.get('/:id/progress', (req, res) => {
     const owner = userId(req);
     const id = bookId(req);
-    if (!books.findById(owner, id)) throw new HttpError(404, 'book.notFound');
+    const book = books.findById(owner, id);
+    if (!book) throw new HttpError(404, 'book.notFound');
     const device = progress.findForBook(owner, id);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       web: progress.findWeb(owner, id) ?? null,
-      device: device ? { percentage: device.percentage, device: device.device, updated_at: device.updated_at } : null,
+      device: device
+        ? {
+            percentage: device.percentage,
+            device: device.device,
+            updated_at: device.updated_at,
+            ...(book.format === 'cbz' ? { page: parsePage(device.progress) } : {}),
+          }
+        : null,
     });
   });
 
   router.put('/:id/progress', (req, res) => {
-    const position = parseWith(positionSchema, req.body);
+    const owner = userId(req);
+    const id = bookId(req);
+    const book = books.findById(owner, id);
+    if (!book) throw new HttpError(404, 'book.notFound');
+    let position: Pick<WebProgress, 'percentage' | 'locator'>;
+    if (book.format === 'cbz') {
+      const { locator } = parseWith(comicPositionSchema, req.body);
+      position = { percentage: locator.page / locator.pages, locator };
+    } else {
+      position = parseWith(positionSchema, req.body);
+    }
     const updatedAt = Math.floor(now() / 1000);
-    if (!progress.recordWeb(userId(req), bookId(req), { ...position, updated_at: updatedAt })) {
+    if (!progress.recordWeb(owner, id, { ...position, updated_at: updatedAt })) {
       throw new HttpError(404, 'book.notFound');
     }
     res.json({ updated_at: updatedAt });

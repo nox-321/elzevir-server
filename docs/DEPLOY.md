@@ -113,7 +113,7 @@ Contenu du volume (à sauvegarder) — **vérifié sur le conteneur réel** :
 /data/elzevir.db  (+ -wal, -shm)   base SQLite
 /data/elzevir.avant-NNN.db         copie faite avant une migration (cf. §9), à supprimer une fois la version validée
 /data/session.secret               secret de signature des sessions
-/data/books/                       EPUB réécrits (source de vérité kosync)
+/data/books/                       EPUB réécrits et CBZ, prolongés à chaque correction (source de vérité kosync)
 /data/covers/                      couvertures extraites
 /data/tmp/                         écritures atomiques (transitoire)
 ```
@@ -129,6 +129,27 @@ Contenu du volume (à sauvegarder) — **vérifié sur le conteneur réel** :
   **HTTPS** activé, certificat Let's Encrypt.
 - Traefik enverra `X-Forwarded-Proto: https`. Sans cet en-tête, `/opds/**` répond **403** :
   c'est volontaire (Basic auth sans TLS = mot de passe en clair).
+
+### Envoi de gros fichiers
+
+Un EPUB fait 100 Mo au plus, un CBZ 300 Mo. Elzevir accorde **1 heure** à la réception d'un livre (soit 0,7 Mbit/s pour
+300 Mo) et l'abandonne après 1 à 2 minutes de silence. Toute autre requête doit arriver en 5 minutes, comme avant ; un envoi sans
+identifiants valables aussi.
+
+Traefik 3 est plus strict : par défaut, il coupe une requête qui met plus de **60 secondes** à arriver, corps compris. 300 Mo en
+60 secondes demandent 40 Mbit/s. Relever ce délai sur l'entrée HTTPS, dans la configuration **statique** de Traefik (Dokploy :
+`/etc/dokploy/traefik/traefik.yml`), puis redémarrer Traefik :
+
+```yaml
+entryPoints:
+  websecure:
+    transport:
+      respondingTimeouts:
+        readTimeout: 3600s
+```
+
+Ce réglage vaut pour toutes les applications derrière ce Traefik. Il ne limite pas la taille des requêtes, sauf si un middleware
+`buffering` a été ajouté (`maxRequestBodyBytes`). Avec nginx : `client_max_body_size 310m;`.
 
 ---
 
@@ -214,7 +235,12 @@ puis copier les fichiers `backup-*.db` produits.
 **Restauration** : arrêter le conteneur, supprimer `elzevir.db-wal` et `elzevir.db-shm`
 (ils appartiennent à la base remplacée), remettre `elzevir.db`, `books/`, `covers/` et `session.secret`
 (sinon tout le monde est déconnecté), redémarrer. La base et les fichiers vont ensemble : corriger une fiche
-réécrit l'EPUB, dont l'empreinte est en base.
+réécrit l'EPUB ou prolonge le CBZ, dont l'empreinte est en base.
+
+**Correction d'un CBZ interrompue** : le fichier est modifié sur place. Sa fin est d'abord gardée dans la base ; si le serveur
+s'arrête en pleine écriture, il la remet au démarrage suivant (`Écriture interrompue annulée` dans les journaux) et la
+correction est à refaire. Si le fichier ne correspond plus à son empreinte, il n'y touche pas et l'indique
+(`Écriture interrompue non annulée`) : remettre ce fichier depuis une sauvegarde.
 
 ---
 
@@ -226,7 +252,7 @@ réécrit l'EPUB, dont l'empreinte est en base.
    seule transaction : si l'une échoue, le serveur s'arrête et la base reste celle d'avant.
 
 Avant de migrer, il copie la base dans `/data/elzevir.avant-NNN.db` (`NNN` : première migration appliquée ;
-chemin indiqué dans les journaux). Seule la base est copiée, pas les EPUB : **faire quand même une sauvegarde
+chemin indiqué dans les journaux). Seule la base est copiée, pas les livres : **faire quand même une sauvegarde
 à froid du volume (§8)** avant une version qui migre. Prévoir la place d'une seconde base ; si la copie
 échoue, rien n'est migré. L'ancien conteneur doit être arrêté avant que le nouveau démarre : il ne sait pas
 écrire dans une base migrée.
@@ -281,4 +307,5 @@ Tout ce qui a été fait depuis la migration (progressions, états, ajouts) est 
 | `TRUST_PROXY=0` derrière Traefik | OPDS en 403, cookies de session non `secure` |
 | Plusieurs réplicas / scale > 1 | SQLite + fichiers = **un seul conteneur**. Pas de scale horizontal. |
 | Retour à une version antérieure sans restaurer la base | erreurs 500 : schéma inconnu (cf. §9) |
+| `readTimeout` de Traefik laissé à 60 s | gros envois coupés sur une connexion lente (cf. §4) |
 | `DATA_DIR` ≠ chemin du volume | les livres sont écrits hors volume et disparaissent au redéploiement |

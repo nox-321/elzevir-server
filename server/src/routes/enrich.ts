@@ -30,8 +30,15 @@ export interface EnrichRouterDeps {
 export function createEnrichRouter({ books, epub, enrich, limiter }: EnrichRouterDeps): Router {
   const router = Router();
 
-  function findBookWithoutCover(owner: number, id: number): BookRecord {
+  /** Ces sources décrivent des livres : elles se trompent trop souvent d'album pour une bande dessinée. */
+  function findBook(owner: number, id: number): BookRecord {
     const book = books.requireEditable(owner, id);
+    if (book.format === 'cbz') throw new HttpError(409, 'enrich.cbz');
+    return book;
+  }
+
+  function findBookWithoutCover(owner: number, id: number): BookRecord {
+    const book = findBook(owner, id);
     if (book.cover_path !== null) throw new HttpError(409, 'enrich.hasCover');
     return book;
   }
@@ -46,7 +53,7 @@ export function createEnrichRouter({ books, epub, enrich, limiter }: EnrichRoute
 
   router.post('/:id/enrich', async (req, res) => {
     const owner = userId(req);
-    const book = books.requireEditable(owner, bookId(req));
+    const book = findBook(owner, bookId(req));
     const { refresh } = parseWith(enrichSchema, req.body ?? {});
     if (enrich.needsNetwork(owner, book, refresh)) countCall(owner);
     res.json(await enrich.enrich(owner, book, refresh));

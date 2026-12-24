@@ -1,34 +1,28 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { BackIcon, ChevronIcon, CloseIcon, ListIcon, TextSizeIcon } from '../components/Icons';
-import { focusById } from '../focus';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { BookDetail } from '../api';
+import { ChevronIcon, CloseIcon, ListIcon, TextSizeIcon } from '../components/Icons';
 import { formatPercent } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
 import { bookPath } from '../routes';
 import { getResolvedTheme, subscribeToThemeChoice } from '../theme';
 import { bookStyles } from './bookStyles';
 import { commandForKey } from './position';
+import { ReaderStatusView, ReaderTopBar } from './ReaderFrame';
 import { loadSettings, saveSettings, stepFontSize, type ReaderSettings } from './settings';
 import { SettingsPanel } from './SettingsPanel';
 import { TocPanel } from './TocPanel';
+import { useKeyDown, useReaderPanel } from './useReaderPanel';
 import { useReader } from './useReader';
 
-type Panel = 'toc' | 'settings';
-
-/** Le volet ouvert vit dans l'historique : le retour arrière le referme avant de quitter le livre. */
-function currentPanel(): Panel | null {
-  const state = window.history.state as { panel?: unknown } | null;
-  return state?.panel === 'toc' || state?.panel === 'settings' ? state.panel : null;
-}
-
-export function ReaderApp({ bookId }: { bookId: number | null }) {
+/** Lecteur d'EPUB. */
+export function ReaderApp({ book }: { book: Pick<BookDetail, 'id' | 'title'> }) {
+  const { id: bookId, title } = book;
   const t = useTranslate();
   const [settings, setSettings] = useState<ReaderSettings>(loadSettings);
   const [barsVisible, setBarsVisible] = useState(true);
-  const [panel, setPanel] = useState<Panel | null>(currentPanel);
   const [externalLink, setExternalLink] = useState<string | null>(null);
   const theme = useSyncExternalStore(subscribeToThemeChoice, getResolvedTheme);
-  const panelRef = useRef(panel);
-  panelRef.current = panel;
+  const { panel, panelRef, togglePanel, closePanel } = useReaderPanel(() => setBarsVisible(true));
   const barsRef = useRef<HTMLDivElement | null>(null);
 
   const reader = useReader(bookId, {
@@ -48,13 +42,9 @@ export function ReaderApp({ bookId }: { bookId: number | null }) {
     onExternalLink: setExternalLink,
     onKeyDown: handleKeyDown,
   });
-  const { engineRef, status, title, location, deviceStart } = reader;
+  const { engineRef, status, location, deviceStart } = reader;
   const ready = status.kind === 'ready';
   const fixedLayout = engineRef.current?.isFixedLayout ?? false;
-
-  useEffect(() => {
-    document.title = title ? `${title} — Elzevir` : t('page.reader');
-  }, [title, t]);
 
   useEffect(() => {
     engineRef.current?.setStyles(bookStyles(theme, settings.fontSize));
@@ -64,44 +54,12 @@ export function ReaderApp({ bookId }: { bookId: number | null }) {
     engineRef.current?.setFlow(settings.flow);
   }, [engineRef, settings.flow]);
 
-  useEffect(() => {
-    function handlePopState() {
-      const closed = panelRef.current;
-      const next = currentPanel();
-      setPanel(next);
-      if (closed && !next) focusById(`reader-${closed}`);
-    }
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  const keyHandlerRef = useRef(handleKeyDown);
-  keyHandlerRef.current = handleKeyDown;
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => keyHandlerRef.current(event);
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
-  }, []);
+  useKeyDown(handleKeyDown);
 
   function updateSettings(patch: Partial<ReaderSettings>) {
     const next = { ...settings, ...patch };
     setSettings(next);
     saveSettings(next);
-  }
-
-  function togglePanel(next: Panel) {
-    if (panelRef.current === next) {
-      closePanel();
-      return;
-    }
-    if (panelRef.current) window.history.replaceState({ panel: next }, '');
-    else window.history.pushState({ panel: next }, '');
-    setBarsVisible(true);
-    setPanel(next);
-  }
-
-  function closePanel() {
-    if (panelRef.current) window.history.back();
   }
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -146,65 +104,25 @@ export function ReaderApp({ bookId }: { bookId: number | null }) {
     }
   }
 
-  /** Revient à l'écran d'où l'on vient s'il est dans l'application, sinon suit le lien vers la fiche. */
-  function handleBack(event: MouseEvent) {
-    reader.flush();
-    const fromApp = document.referrer !== '' && new URL(document.referrer).origin === window.location.origin;
-    if (!fromApp || window.history.length <= 1 || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    window.history.go(panelRef.current ? -2 : -1);
-  }
-
   const goToToc = useCallback(
     (href: string) => {
       if (panelRef.current) window.history.back();
       void engineRef.current?.goToHref(href);
     },
-    [engineRef],
+    [engineRef, panelRef],
   );
 
-  const detailPath = bookId === null ? '/' : bookPath(bookId);
   const chapter = location?.tocItem?.label.trim();
   const showBars = barsVisible || !ready;
 
   return (
     <div className="reader">
-      <main className="reader-page" ref={reader.hostRef} aria-label={title || t('reader.book')} />
+      <main className="reader-page" ref={reader.hostRef} aria-label={title} />
 
-      {status.kind !== 'ready' && (
-        <div className="reader-status">
-          {status.kind === 'loading' && (
-            <p className="muted" role="status">
-              {t('reader.opening')}
-            </p>
-          )}
-          {status.kind === 'error' && (
-            <>
-              <p className="form-error" role="alert">
-                {status.message}
-              </p>
-              <button type="button" className="btn" onClick={reader.retry}>
-                {t('common.retry')}
-              </button>
-            </>
-          )}
-          {status.kind === 'signed-out' && (
-            <>
-              <p role="alert">{t('reader.sessionExpired')}</p>
-              <a className="btn btn-primary" href={detailPath}>
-                {t('login.submit')}
-              </a>
-            </>
-          )}
-        </div>
-      )}
+      <ReaderStatusView status={status} detailPath={bookPath(bookId)} onRetry={reader.retry} />
 
       <div ref={barsRef} hidden={!showBars}>
-        <header className="reader-bar reader-bar--top">
-          <a className="btn-plain" href={detailPath} aria-label={t('reader.leave')} onClick={handleBack}>
-            <BackIcon size={24} />
-          </a>
-          <h1 className="reader-title">{title}</h1>
+        <ReaderTopBar title={title} detailPath={bookPath(bookId)} panelOpen={panel !== null} onLeave={reader.flush}>
           {ready && (
             <>
               <button
@@ -229,7 +147,7 @@ export function ReaderApp({ bookId }: { bookId: number | null }) {
               </button>
             </>
           )}
-        </header>
+        </ReaderTopBar>
 
         {ready && (
           <footer className="reader-bar reader-bar--bottom">

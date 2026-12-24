@@ -5,6 +5,7 @@ import {
   api,
   formatError,
   type Book,
+  type BookFormat,
   type BookStatus,
   type DeviceFilter,
   type ListedBook,
@@ -118,6 +119,7 @@ export function LibraryScreen({
   const [onlyMarked, setOnlyMarked] = useState(false);
   const [shareFilter, setShareFilter] = useState<ShareFilter | null>(null);
   const [deviceFilter, setDeviceFilter] = useState<DeviceFilter | null>(null);
+  const [formatFilter, setFormatFilter] = useState<BookFormat | null>(null);
   const [hasInventory, setHasInventory] = useState(false);
   const [seriesFilter, setSeriesFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -167,6 +169,7 @@ export function LibraryScreen({
       ...(activeQuery ? { q: activeQuery } : {}),
       ...(shareFilter ? { share: shareFilter } : {}),
       ...(deviceFilter ? { device: deviceFilter } : {}),
+      ...(formatFilter ? { format: formatFilter } : {}),
     };
     try {
       let items: ListedBook[];
@@ -202,7 +205,7 @@ export function LibraryScreen({
     } finally {
       if (loadId === lastLoadRef.current) setLoading(false);
     }
-  }, [page, statusFilter, onlyMarked, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, onUnauthorized]);
+  }, [page, statusFilter, onlyMarked, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, onUnauthorized]);
 
   // Après une action asynchrone, on recharge avec les filtres du moment, pas ceux du départ.
   const loadBooksRef = useRef(loadBooks);
@@ -320,6 +323,7 @@ export function LibraryScreen({
       setOnlyMarked(false);
       setShareFilter(null);
       setDeviceFilter(null);
+      setFormatFilter(null);
       setSeriesFilter('');
       onShelfChange(null);
     });
@@ -533,6 +537,7 @@ export function LibraryScreen({
     onlyMarked ||
     shareFilter !== null ||
     deviceFilter !== null ||
+    formatFilter !== null ||
     seriesFilter !== '' ||
     shelfId !== null ||
     activeQuery !== '';
@@ -542,6 +547,7 @@ export function LibraryScreen({
     onlyMarked,
     shareFilter !== null,
     deviceFilter !== null,
+    formatFilter !== null,
     seriesFilter !== '',
     shelfId !== null,
   ].filter(Boolean).length;
@@ -551,6 +557,7 @@ export function LibraryScreen({
     !onlyMarked &&
     shareFilter === null &&
     deviceFilter === null &&
+    formatFilter === null &&
     seriesFilter === '' &&
     activeQuery === '' &&
     total > 1 &&
@@ -695,6 +702,8 @@ export function LibraryScreen({
           onDeviceChange={(device) => changeFilter(() => setDeviceFilter(device))}
           share={libraryMode === 'private' ? shareFilter : undefined}
           onShareChange={(share) => changeFilter(() => setShareFilter(share))}
+          format={formatFilter}
+          onFormatChange={(format) => changeFilter(() => setFormatFilter(format))}
           series={seriesFilter}
           seriesList={seriesList}
           onSeriesChange={(series) => changeFilter(() => setSeriesFilter(series))}

@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, api, formatError } from './api';
-import { t } from './i18n/language';
-import { isEpubName, type UploadItem, type UploadState } from './uploads';
+import { refusalReason, type UploadItem, type UploadState } from './uploads';
 
 interface UseUploadsOptions {
   onUnauthorized: () => void;
@@ -38,8 +37,9 @@ export function useUploads(options: UseUploadsOptions) {
     setRunning(true);
     for (let entry = queueRef.current.shift(); entry; entry = queueRef.current.shift()) {
       const { id, file } = entry;
-      if (!isEpubName(file.name)) {
-        setState(id, { kind: 'error', message: t('uploads.notEpub'), bookId: null });
+      const refusal = refusalReason(file.name, file.size);
+      if (refusal !== null) {
+        setState(id, { kind: 'error', message: refusal, bookId: null });
         continue;
       }
       setState(id, { kind: 'sending', fraction: 0 });

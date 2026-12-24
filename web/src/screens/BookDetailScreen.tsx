@@ -180,7 +180,7 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
       ) : (
         <div className="detail-body">
           <div className="detail-cover">
-            <BookCover src={book.has_cover ? api.coverUrl(book) : null} title={book.title} authors={authors} />
+            <BookCover src={book.has_cover ? api.coverUrl(book) : null} title={book.title} authors={authors} format={book.format} />
           </div>
 
           <div className="detail-main">
@@ -251,13 +251,16 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
                     <PencilIcon />
                     {t('book.edit')}
                   </button>
-                  <button type="button" className="btn detail-enrich-btn" onClick={onEnrich}>
-                    <SearchIcon />
-                    {t('book.enrich')}
-                  </button>
+                  {book.format === 'epub' && (
+                    <button type="button" className="btn detail-enrich-btn" onClick={onEnrich}>
+                      <SearchIcon />
+                      {t('book.enrich')}
+                    </button>
+                  )}
                 </>
               )}
             </div>
+            {!book.details_in_file && <p className="muted">{t('detail.fileNotUpdated')}</p>}
 
             {error && (
               <p className="form-error" role="alert">
@@ -273,6 +276,9 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
               {book.publisher && <DetailRow label={t('detail.publisher')}>{book.publisher}</DetailRow>}
               {book.published_date && <DetailRow label={t('detail.published')}>{formatPublishedDate(book.published_date)}</DetailRow>}
               {book.isbn && <DetailRow label={t('detail.isbn')}>{book.isbn}</DetailRow>}
+              {book.reading_direction && (
+                <DetailRow label={t('detail.direction')}>{t(`detail.direction.${book.reading_direction}`)}</DetailRow>
+              )}
             </dl>
 
             <details className="detail-file">
@@ -281,6 +287,7 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
                 <ChevronIcon />
               </summary>
               <dl className="detail-list">
+                <DetailRow label={t('detail.format')}>{t(`format.${book.format}`)}</DetailRow>
                 <DetailRow label={t('detail.fileSize')}>{formatFileSize(book.file_size)}</DetailRow>
                 <DetailRow label={t('detail.md5')}>
                   <code>{book.file_hash_md5}</code>

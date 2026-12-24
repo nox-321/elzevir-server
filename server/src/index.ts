@@ -4,9 +4,11 @@ import { AttemptLimiter } from './auth/bruteforce.js';
 import { SessionService } from './auth/session.js';
 import { createApp } from './app.js';
 import { bootstrapAdmin } from './bootstrap.js';
+import { undoInterruptedWrites } from './cbz/edit.js';
 import { ConfigError, ensureDataDirs, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { backfillPartialHashes } from './epub/partial-hash-backfill.js';
+import { RECEPTION_LIMITS } from './lib/reception.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
 import { InventoriesRepo } from './repos/inventories.js';
@@ -31,6 +33,8 @@ async function main(): Promise<void> {
 
   const books = new BooksRepo(db);
   const shelves = new ShelvesRepo(db);
+  const undone = await undoInterruptedWrites(books, config.booksDir);
+  if (undone.restored > 0) process.stdout.write(`[livres] Écriture interrompue annulée pour ${undone.restored} CBZ : corrections à refaire.\n`);
   const backfill = await backfillPartialHashes({ books, booksDir: config.booksDir });
   if (backfill.updated > 0) process.stdout.write(`[kosync] Hash partiel calculé pour ${backfill.updated} livre(s).\n`);
 
@@ -56,6 +60,9 @@ async function main(): Promise<void> {
   const server = app.listen(config.port, () => {
     process.stdout.write(`Elzevir écoute sur le port ${config.port} (données : ${config.dataDir}).\n`);
   });
+
+  // Plafond commun, qui doit laisser passer les envois de livres ; `limitReception` garde 5 minutes aux autres requêtes.
+  server.requestTimeout = RECEPTION_LIMITS.uploadMs + RECEPTION_LIMITS.requestMs;
 
   const shutdown = (): void => {
     clearInterval(purgeTimer);

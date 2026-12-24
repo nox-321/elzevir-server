@@ -1,21 +1,21 @@
 # Elzevir
 
-A self-hosted EPUB library for e-readers running [KOReader](https://koreader.rocks). Manage your books in the browser, send them to the e-reader over Wi-Fi, and keep your reading progress in sync: no cable, no proprietary cloud.
+A self-hosted library of EPUB books and CBZ comics for e-readers running [KOReader](https://koreader.rocks). Manage your books in the browser, send them to the e-reader over Wi-Fi, and keep your reading progress in sync: no cable, no proprietary cloud.
 
 ![The library, in grid view](docs/screenshots/library.png)
 
 ## Features
 
 - **Library**: covers, series, shelves, reading states, search and filters, trash. On desktop and mobile, light or dark.
-- **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself.
+- **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
-- **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there.
+- **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries with book-by-book sharing, or one common library.
 - **English and French**, and [open to other languages](docs/TRANSLATING.md).
 
-EPUB only. DRM-protected books do not open in the web reader.
+EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in the web reader.
 
 | Book details | Web reader |
 |---|---|

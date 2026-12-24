@@ -1,11 +1,11 @@
 import path from 'node:path';
+import { FORMATS } from '../formats.js';
 import { formatSeriesIndex } from '../lib/slug.js';
 import type { BookRecord } from '../repos/books.js';
 
 export const OPDS_NAV_TYPE = 'application/atom+xml;profile=opds-catalog;kind=navigation';
 export const OPDS_ACQ_TYPE = 'application/atom+xml;profile=opds-catalog;kind=acquisition';
 export const OPENSEARCH_TYPE = 'application/opensearchdescription+xml';
-export const EPUB_MIME = 'application/epub+zip';
 
 const ATOM_NS = 'http://www.w3.org/2005/Atom';
 const OPDS_NS = 'http://opds-spec.org/2010/catalog';
@@ -164,7 +164,7 @@ function renderBookEntry(book: BookRecord): string[] {
     );
   }
   lines.push(
-    `    <link rel="http://opds-spec.org/acquisition" href="/opds/download/${book.id}.epub" type="${EPUB_MIME}" length="${book.file_size}"/>`,
+    `    <link rel="http://opds-spec.org/acquisition" href="/opds/download/${book.id}.${book.format}" type="${FORMATS[book.format].mime}" length="${book.file_size}"/>`,
     '  </entry>',
   );
   return lines;

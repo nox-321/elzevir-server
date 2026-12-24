@@ -6,9 +6,11 @@ import { requireAdmin, type SessionService } from './auth/session.js';
 import type { Config } from './config.js';
 import { EnrichService } from './enrich/service.js';
 import type { EpubContext } from './epub/types.js';
+import { maxMegabytes } from './formats.js';
 import { errorLanguage } from './i18n/request.js';
 import { msg } from './i18n/text.js';
 import { HttpError } from './lib/errors.js';
+import { RECEPTION_LIMITS, limitReception, type ReceptionLimits } from './lib/reception.js';
 import { clearOpdsRequests, listOpdsRequests } from './opds/request-log.js';
 import { createReaderPage } from './reader-page.js';
 import type { BackupsRepo } from './repos/backups.js';
@@ -19,7 +21,7 @@ import type { ShelvesRepo } from './repos/shelves.js';
 import type { UsersRepo } from './repos/users.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBackupsRouter } from './routes/backups.js';
-import { MAX_UPLOAD_BYTES, createBooksRouter } from './routes/books.js';
+import { createBooksRouter } from './routes/books.js';
 import { createDeviceBooksRouter } from './routes/device-books.js';
 import { createEnrichRouter } from './routes/enrich.js';
 import { createInventoriesRouter, createInventoryRouter } from './routes/inventories.js';
@@ -55,6 +57,8 @@ export interface AppDeps {
   deviceBooksLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des accusés de réception de la liseuse. */
   receiptLimiter?: AttemptLimiter;
+  /** Durées de réception des requêtes ; à défaut, `RECEPTION_LIMITS`. */
+  reception?: ReceptionLimits;
 }
 
 /** Recherches et couvertures (aperçu, enregistrement) par quart d'heure et par utilisateur. */
@@ -88,7 +92,7 @@ function toHttpError(error: unknown): HttpError {
   if (error instanceof HttpError) return error;
   if (error instanceof multer.MulterError) {
     return error.code === 'LIMIT_FILE_SIZE'
-      ? new HttpError(413, msg('upload.tooLarge', { max: MAX_UPLOAD_BYTES / (1024 * 1024) }))
+      ? new HttpError(413, msg('upload.tooLarge', { max: maxMegabytes((error as { filename?: string }).filename ?? '') }))
       : new HttpError(400, 'upload.invalid');
   }
   const { type } = error as { type?: string };
@@ -108,6 +112,7 @@ export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  app.use(limitReception(deps.reception ?? RECEPTION_LIMITS));
   app.use(securityHeaders);
 
   app.get('/api/health', (_req, res) => {

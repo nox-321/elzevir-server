@@ -1,4 +1,4 @@
-import type { BookStatus, DeviceFilter, SeriesSummary, ShareFilter, ShelfSummary } from '../api';
+import type { BookFormat, BookStatus, DeviceFilter, SeriesSummary, ShareFilter, ShelfSummary } from '../api';
 import { useTranslate } from '../i18n/useTranslate';
 import type { ViewMode } from './BookCard';
 import { ViewToggle } from './ViewToggle';
@@ -16,6 +16,8 @@ interface FilterPanelProps {
   /** `undefined` : bibliothèque commune, rien n'y est partagé. */
   share: ShareFilter | null | undefined;
   onShareChange: (share: ShareFilter | null) => void;
+  format: BookFormat | null;
+  onFormatChange: (format: BookFormat | null) => void;
   series: string;
   seriesList: readonly SeriesSummary[];
   onSeriesChange: (series: string) => void;
@@ -94,6 +96,20 @@ export function FilterPanel(props: FilterPanelProps) {
           </div>
         </div>
       )}
+
+      <div className="filter-group" role="group" aria-labelledby="filter-format">
+        <h2 id="filter-format">{t('filters.format')}</h2>
+        <div className="pill-wrap">
+          <Pill active={props.format === null} onClick={() => props.onFormatChange(null)}>
+            {t('filters.all')}
+          </Pill>
+          {(['epub', 'cbz'] as const).map((format) => (
+            <Pill key={format} active={props.format === format} onClick={() => props.onFormatChange(format)}>
+              {t(`format.${format}`)}
+            </Pill>
+          ))}
+        </div>
+      </div>
 
       <div className="filter-group">
         <label htmlFor="series-filter">{t('filters.series')}</label>

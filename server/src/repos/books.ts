@@ -1,4 +1,5 @@
 import type { Db } from '../db.js';
+import type { BookFormat, ReadingDirection } from '../formats.js';
 import { HttpError } from '../lib/errors.js';
 import type { CoverExtension } from '../epub/cover.js';
 import type { Author } from '../epub/types.js';
@@ -42,6 +43,11 @@ export interface BookRow {
   file_hash_md5: string;
   file_size: number;
   cover_path: string | null;
+  format: BookFormat;
+  /** Sens de lecture d'une bande dessinée ; `null` si elle ne le dit pas, et pour un EPUB. */
+  reading_direction: ReadingDirection | null;
+  /** Le fichier porte la fiche actuelle. Faux pour un CBZ corrigé que l'on ne sait pas modifier. */
+  details_in_file: number;
   status: BookStatus;
   status_source: 'manual' | 'kosync';
   sync_enabled: number;
@@ -64,7 +70,7 @@ export interface BookRow {
   can_delete: number;
 }
 
-const FLAGS = ['sync_enabled', 'held', 'shared', 'shared_elsewhere', 'can_edit', 'can_share', 'can_delete'] as const;
+const FLAGS = ['details_in_file', 'sync_enabled', 'held', 'shared', 'shared_elsewhere', 'can_edit', 'can_share', 'can_delete'] as const;
 type Flag = (typeof FLAGS)[number];
 
 export interface BookRecord extends Omit<BookRow, 'authors_json' | Flag>, Record<Flag, boolean> {
@@ -86,12 +92,15 @@ export interface BookFields {
 }
 
 export interface NewBook extends BookFields {
+  /** À défaut, un EPUB. */
+  format?: BookFormat;
+  reading_direction?: ReadingDirection | null;
   file_path: string;
   file_hash_md5: string;
   /** Hash partiel KOReader ; absent, il est calculé par le rattrapage au prochain démarrage. */
   partial_md5?: string | null;
   file_size: number;
-  /** Fichier reçu, avant réécriture. */
+  /** Fichier reçu, avant réécriture ; un CBZ est gardé tel quel. */
   received?: ReceivedFile;
   cover?: NewCover | null;
 }
@@ -121,6 +130,31 @@ export interface MissingPartialHash {
   file_path: string;
 }
 
+/** Fichier reçu d'un CBZ corrigé, intact au début du fichier actuel. */
+export interface CbzOriginal {
+  size: number;
+  /** Fiche à l'import, en JSON. */
+  details: string;
+}
+
+/** Écriture en cours, ou interrompue, dans un CBZ : `ending` est la fin du fichier avant elle, à partir de `start`. */
+export interface CbzWrite {
+  start: number;
+  ending: Buffer;
+}
+
+export interface InterruptedWrite extends CbzWrite {
+  book_id: number;
+  file_path: string;
+  file_hash_md5: string;
+}
+
+/** Suite donnée à la correction d'un CBZ : `original` est noté la première fois, `in_file` dit si le fichier suit la fiche. */
+export interface CbzOutcome {
+  original: CbzOriginal;
+  in_file: boolean;
+}
+
 /** Durée de validité des réponses d'Open Library et de Google Books. */
 export const METADATA_CACHE_DAYS = 30;
 
@@ -140,6 +174,7 @@ export interface ListFilters {
   onlySync?: boolean;
   share?: ShareFilter;
   device?: DeviceFilter;
+  format?: BookFormat;
   page: number;
   perPage: number;
 }
@@ -171,6 +206,7 @@ export interface TrashBookRecord {
   id: number;
   title: string;
   authors: Author[];
+  format: BookFormat;
   deleted_at: string;
   purge_at: string;
 }
@@ -292,6 +328,10 @@ export class BooksRepo {
     }
     if (filters.share) conditions.push(SHARE_CONDITIONS[filters.share]);
     if (filters.device) conditions.push(filters.device === 'present' ? ON_DEVICE : `NOT ${ON_DEVICE}`);
+    if (filters.format) {
+      conditions.push('b.format = ?');
+      params.push(filters.format);
+    }
     const where = conditions.join(' AND ');
     const orderBy = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : 'b.added_at DESC, b.id DESC';
     const totalRow = this.db
@@ -483,8 +523,8 @@ export class BooksRepo {
   /** Corbeille de l'utilisateur, avec date de purge prévue. */
   listTrash(ownerId: number, retentionDays: number): TrashBookRecord[] {
     const rows = this.db
-      .prepare<[string, number], { id: number; title: string; authors_json: string; deleted_at: string; purge_at: string }>(
-        `SELECT id, title, authors_json, trashed_at AS deleted_at, datetime(trashed_at, ?) AS purge_at
+      .prepare<[string, number], { id: number; title: string; authors_json: string; format: BookFormat; deleted_at: string; purge_at: string }>(
+        `SELECT id, title, authors_json, format, trashed_at AS deleted_at, datetime(trashed_at, ?) AS purge_at
            FROM ${LIBRARY}
           WHERE user_id = ? AND trashed_at IS NOT NULL
           ORDER BY trashed_at DESC, id DESC`,
@@ -494,6 +534,7 @@ export class BooksRepo {
       id: row.id,
       title: row.title,
       authors: parseAuthorsJson(row.authors_json),
+      format: row.format,
       deleted_at: row.deleted_at,
       purge_at: row.purge_at,
     }));
@@ -654,8 +695,9 @@ export class BooksRepo {
       const result = this.db
         .prepare(
           `INSERT INTO books (title, sort_title, authors_json, series, series_index, language, isbn, publisher,
-                              published_date, description, file_path, file_hash_md5, file_size, original_md5)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              published_date, description, file_path, file_hash_md5, file_size, original_md5, format,
+                              reading_direction)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           book.title,
@@ -672,6 +714,8 @@ export class BooksRepo {
           book.file_hash_md5,
           book.file_size,
           received?.hashMd5 ?? null,
+          book.format ?? 'epub',
+          book.reading_direction ?? null,
         );
       const bookId = Number(result.lastInsertRowid);
       this.insertCurrentHash(bookId, book.file_hash_md5, book.partial_md5);
@@ -700,6 +744,7 @@ export class BooksRepo {
     fields: BookFields,
     file: { hashMd5: string; partialMd5?: string | null; size: number },
     commitFile: () => void,
+    cbz?: CbzOutcome,
   ): BookRecord {
     const run = this.db.transaction((): void => {
       const { book_id: bookId } = this.requireEditable(ownerId, id);
@@ -710,6 +755,7 @@ export class BooksRepo {
       this.db.prepare('UPDATE books SET file_hash_md5 = ?, file_size = ? WHERE id = ?').run(file.hashMd5, file.size, bookId);
       this.db.prepare('UPDATE document_hashes SET is_current = 0 WHERE book_id = ?').run(bookId);
       this.insertCurrentHash(bookId, file.hashMd5, file.partialMd5);
+      if (cbz) this.writeCbzOutcome(bookId, cbz);
       commitFile();
     });
     run();
@@ -812,9 +858,63 @@ export class BooksRepo {
   }
 
   /** Édition sans changement d'octets du fichier : seules les colonnes de la fiche sont mises à jour. */
-  updateFields(ownerId: number, id: number, fields: BookFields): BookRecord {
-    this.writeFields(this.requireEditable(ownerId, id).book_id, fields);
+  updateFields(ownerId: number, id: number, fields: BookFields, cbz?: CbzOutcome): BookRecord {
+    const run = this.db.transaction((): void => {
+      const { book_id: bookId } = this.requireEditable(ownerId, id);
+      this.writeFields(bookId, fields);
+      if (cbz) this.writeCbzOutcome(bookId, cbz);
+    });
+    run();
     return this.requireBook(ownerId, id);
+  }
+
+  private writeCbzOutcome(bookId: number, { original, in_file }: CbzOutcome): void {
+    this.db.prepare('INSERT OR IGNORE INTO cbz_originals (book_id, size, details) VALUES (?, ?, ?)').run(bookId, original.size, original.details);
+    this.db.prepare('UPDATE books SET details_in_file = ? WHERE id = ?').run(in_file ? 1 : 0, bookId);
+  }
+
+  /** Empreinte du fichier reçu. */
+  findOriginalMd5(bookId: number): string | null {
+    return this.db.prepare<[number], { original_md5: string | null }>('SELECT original_md5 FROM books WHERE id = ?').get(bookId)?.original_md5 ?? null;
+  }
+
+  /** Fichier reçu d'un CBZ ; `undefined` s'il n'a jamais été corrigé : son fichier est alors celui qui a été reçu. */
+  findCbzOriginal(bookId: number): CbzOriginal | undefined {
+    return this.db.prepare<[number], CbzOriginal>('SELECT size, details FROM cbz_originals WHERE book_id = ?').get(bookId);
+  }
+
+  findCbzWrite(bookId: number): CbzWrite | undefined {
+    return this.db.prepare<[number], CbzWrite>('SELECT start, ending FROM cbz_writes WHERE book_id = ?').get(bookId);
+  }
+
+  listCbzWrites(): InterruptedWrite[] {
+    return this.db
+      .prepare<[], InterruptedWrite>(
+        'SELECT w.book_id, w.start, w.ending, b.file_path, b.file_hash_md5 FROM cbz_writes w JOIN books b ON b.id = w.book_id ORDER BY w.book_id',
+      )
+      .all();
+  }
+
+  /**
+   * À appeler avant de toucher au fichier : garde de quoi annuler l'écriture. Au retour, la ligne est sur le disque, même en
+   * cas de coupure de courant ; en mode WAL, SQLite ne le garantit que si on le lui demande. `404` si le livre n'existe plus.
+   */
+  beginCbzWrite(bookId: number, { start, ending }: CbzWrite): void {
+    const previous = this.db.pragma('synchronous', { simple: true }) as number;
+    this.db.pragma('synchronous = FULL');
+    try {
+      const { changes } = this.db
+        .prepare('INSERT INTO cbz_writes (book_id, start, ending) SELECT id, ?, ? FROM books WHERE id = ?')
+        .run(start, ending, bookId);
+      if (changes === 0) throw new HttpError(404, 'book.notFound');
+    } finally {
+      this.db.pragma(`synchronous = ${previous}`);
+    }
+  }
+
+  /** Écriture terminée (dans la transaction qui enregistre la nouvelle empreinte) ou annulée. */
+  endCbzWrite(bookId: number): void {
+    this.db.prepare('DELETE FROM cbz_writes WHERE book_id = ?').run(bookId);
   }
 
   private writeFields(bookId: number, fields: BookFields): void {
@@ -915,7 +1015,8 @@ export class BooksRepo {
 
   /**
    * La liseuse confirme avoir reçu ces fichiers (empreintes partielles, en minuscules) : même effet que `markSent` pour les
-   * livres marqués de ce compte. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer.
+   * livres marqués de ce compte. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer. Les
+   * versions d'un CBZ ont souvent la même empreinte partielle ; ce compte doit alors avoir téléchargé la version courante.
    */
   markDelivered(ownerId: number, partialHashes: Iterable<string>): void {
     this.db
@@ -924,7 +1025,10 @@ export class BooksRepo {
           WHERE sync_enabled = 1 AND id IN (
             SELECT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND h.hash_md5 = b.file_hash_md5
              WHERE b.user_id = @ownerId AND b.deleted_at IS NULL
-               AND h.partial_md5 IN (SELECT value FROM json_each(@hashes)))`,
+               AND h.partial_md5 IN (SELECT value FROM json_each(@hashes))
+               AND (NOT EXISTS (SELECT 1 FROM document_hashes o
+                                 WHERE o.book_id = h.book_id AND o.partial_md5 = h.partial_md5 AND o.hash_md5 != h.hash_md5)
+                    OR EXISTS (SELECT 1 FROM received_files r WHERE r.user_id = b.user_id AND r.hash_md5 = h.hash_md5)))`,
       )
       .run({ ownerId, hashes: JSON.stringify([...partialHashes]) });
   }

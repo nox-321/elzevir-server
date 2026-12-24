@@ -24,6 +24,8 @@ export type BookProgress = Pick<ProgressRecord, 'percentage' | 'device' | 'updat
 
 /** Nom d'appareil affiché pour une position venue du lecteur web. */
 export const WEB_DEVICE = 'Web';
+/** Identifiant qu'aucune liseuse ne porte : KOReader ignore les positions qui portent le sien. */
+const WEB_DEVICE_ID = 'elzevir-web';
 
 /** Position dans l'EPUB : `cfi` est exact, `href` et `progression` (dans ce fichier) servent de repli. */
 export interface WebLocator {
@@ -32,9 +34,15 @@ export interface WebLocator {
   cfi: string;
 }
 
+/** Position dans une bande dessinée ; `page` commence à 1. */
+export interface ComicLocator {
+  page: number;
+  pages: number;
+}
+
 export interface WebProgress {
   percentage: number;
-  locator: WebLocator;
+  locator: WebLocator | ComicLocator;
   /** Epoch en secondes. */
   updated_at: number;
 }
@@ -48,11 +56,31 @@ export function latestProgress(
   return { percentage: web.percentage, device: WEB_DEVICE, updated_at: web.updated_at };
 }
 
+/** Numéro de page envoyé par KOReader pour un livre à pages fixes ; `null` si ce n'en est pas un. */
+export function parsePage(progress: string): number | null {
+  return /^[1-9]\d{0,5}$/.test(progress) ? Number(progress) : null;
+}
+
+/** KOReader arrondit ses pourcentages à quatre décimales. */
+const PERCENTAGE_STEP = 0.0001;
+
+/**
+ * Page à indiquer à la liseuse. D'ordinaire la même ; KOReader peut toutefois compter d'autres images (fichiers cachés de
+ * macOS, formats qu'Elzevir n'affiche pas) : son dernier envoi le révèle, et la page est alors ramenée à son compte.
+ */
+export function toDevicePage({ page, pages }: ComicLocator, device: Pick<ProgressRecord, 'progress' | 'percentage'> | undefined): number {
+  const devicePage = device ? parsePage(device.progress) : null;
+  if (!device || devicePage === null || device.percentage === 0) return page;
+  if (Math.abs(devicePage / pages - device.percentage) <= PERCENTAGE_STEP) return page;
+  const devicePages = Math.max(devicePage, Math.round(devicePage / device.percentage));
+  return Math.max(1, Math.round((page / pages) * devicePages));
+}
+
 const PROGRESS_COLUMNS = 'p.document, p.progress, p.percentage, p.device, p.device_id, p.updated_at';
 
 /**
  * Progression kosync, rangée par (utilisateur, document), et position du lecteur web, rangée par (utilisateur, livre).
- * La seconde n'est jamais renvoyée à la liseuse. **Toutes** les méthodes exigent `userId` et filtrent dessus.
+ * La seconde n'est renvoyée à la liseuse que pour une bande dessinée, dont les pages sont des numéros. **Toutes** les méthodes exigent `userId` et filtrent dessus.
  * Le rattachement à un livre se fait à la lecture, sur tous les hashs connus du livre et sur les fichiers que ce compte a envoyés (`uploaded_files`) : une réécriture de l'EPUB ne
  * demande donc aucune recopie, même si le livre a été corrigé par un autre compte. `bookId` désigne toujours
  * l'entrée de bibliothèque ; `web_progress` range le livre commun. Les MD5 sont attendus en minuscules.
@@ -114,7 +142,7 @@ export class ProgressRepo {
           WHERE w.user_id = @userId AND b.id = @bookId`,
       )
       .get({ userId, bookId });
-    return row && { ...row, locator: JSON.parse(row.locator) as WebLocator };
+    return row && { ...row, locator: JSON.parse(row.locator) as WebProgress['locator'] };
   }
 
   /** Progression à afficher pour un livre : liseuse ou lecteur web, la plus récente des deux. */
@@ -194,11 +222,17 @@ export class ProgressRepo {
 
   /**
    * Progression à renvoyer pour un document : celle du livre correspondant si l'on en trouve un, sinon la ligne du
-   * document lui-même. `document` vaut toujours celui demandé.
+   * document lui-même. `document` vaut toujours celui demandé. Pour une bande dessinée, la position du lecteur web l'emporte
+   * si elle est la plus récente.
    */
   resolve(userId: number, document: string): ProgressRecord | undefined {
     const bookId = this.findBookId(userId, document);
     const row = bookId !== undefined ? this.findForBook(userId, bookId) : this.findDocument(userId, document);
+    const web = bookId !== undefined ? this.findWeb(userId, bookId) : undefined;
+    if (web && 'page' in web.locator && (!row || row.updated_at <= web.updated_at)) {
+      const { percentage, updated_at } = web;
+      return { document, progress: String(toDevicePage(web.locator, row)), percentage, device: WEB_DEVICE, device_id: WEB_DEVICE_ID, updated_at };
+    }
     return row ? { ...row, document } : undefined;
   }
 

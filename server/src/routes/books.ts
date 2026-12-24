@@ -3,32 +3,41 @@ import { Router, type Request, type RequestHandler } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { editBook, type BookPatch } from '../epub/edit.js';
-import { ingestEpub } from '../epub/ingest.js';
+import { ingestBook } from '../epub/ingest.js';
 import { normalizeIsbn, normalizeLanguage, splitAuthorName } from '../epub/normalize.js';
 import type { EpubContext } from '../epub/types.js';
+import { BOOK_FORMATS, FORMATS, formatFromName } from '../formats.js';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
+import { allowLongReception } from '../lib/reception.js';
 import { parseWith } from '../lib/validate.js';
 import { BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
 import type { BookProgress, ProgressRepo } from '../repos/progress.js';
 import type { BookShelfRef, ShelvesRepo } from '../repos/shelves.js';
 
-export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
-
-/** Réception d'un EPUB (champ `file`), rangé dans `tmpDir`. */
-export function createEpubUpload(tmpDir: string): RequestHandler {
-  return multer({
+/**
+ * Réception d'un EPUB ou d'un CBZ (champ `file`), écrit dans `tmpDir` au fil de l'eau. À placer après l'authentification :
+ * l'envoi reçoit ici un délai plus long que les autres requêtes. Le format est vérifié ensuite, par `ingestBook`.
+ */
+export function createBookUpload(tmpDir: string): RequestHandler {
+  const receive = multer({
     storage: multer.diskStorage({
       destination: (_req, _file, callback) => callback(null, tmpDir),
       filename: (_req, _file, callback) => callback(null, randomUUID()),
     }),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    limits: { fileSize: FORMATS.cbz.maxBytes, files: 1 },
+    // Les navigateurs écrivent le nom en UTF-8 ; il donne le titre d'un livre qui n'en a pas.
+    defParamCharset: 'utf8',
     fileFilter: (_req, file, callback) => {
-      if (/\.epub$/i.test(file.originalname)) callback(null, true);
-      else callback(new HttpError(415, 'upload.epubOnly'));
+      if (formatFromName(file.originalname)) callback(null, true);
+      else callback(new HttpError(415, /\.cbr$/i.test(file.originalname) ? 'upload.cbr' : 'upload.unsupported'));
     },
   }).single('file');
+  return (req, res, next) => {
+    allowLongReception(req);
+    receive(req, res, next);
+  };
 }
 
 /** Représentation publique d'un livre : ni `user_id`, ni `book_id`, ni chemin de fichier. */
@@ -47,6 +56,9 @@ export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Re
     description: book.description,
     file_hash_md5: book.file_hash_md5,
     file_size: book.file_size,
+    format: book.format,
+    reading_direction: book.reading_direction,
+    details_in_file: book.details_in_file,
     has_cover: book.cover_path !== null,
     status: book.status,
     status_source: book.status_source,
@@ -98,6 +110,7 @@ const listSchema = z.object({
   q: z.string().max(200).optional(),
   share: z.enum(SHARE_FILTERS).optional(),
   device: z.enum(DEVICE_FILTERS).optional(),
+  format: z.enum(BOOK_FORMATS).optional(),
 });
 
 const patchSchema = z
@@ -160,7 +173,7 @@ export interface BooksRouterDeps {
 export function createBooksRouter({ books, shelves, progress, inventories, epub }: BooksRouterDeps): Router {
   const router = Router();
 
-  const upload = createEpubUpload(epub.tmpDir);
+  const upload = createBookUpload(epub.tmpDir);
 
   router.get('/', (req, res) => {
     const owner = userId(req);
@@ -175,6 +188,7 @@ export function createBooksRouter({ books, shelves, progress, inventories, epub 
       ...(filters.q ? { q: filters.q } : {}),
       ...(filters.share ? { share: filters.share } : {}),
       ...(filters.device ? { device: filters.device } : {}),
+      ...(filters.format ? { format: filters.format } : {}),
     });
     const ids = page.items.map((book) => book.id);
     const shelvesMap = shelves.mapShelvesByBookIds(owner, ids);
@@ -197,7 +211,7 @@ export function createBooksRouter({ books, shelves, progress, inventories, epub 
     const file = req.file;
     if (!file) throw new HttpError(400, 'upload.missing');
     const owner = userId(req);
-    const created = await ingestEpub(epub, { ownerId: owner, uploadPath: file.path, originalName: file.originalname });
+    const created = await ingestBook(epub, { ownerId: owner, uploadPath: file.path, originalName: file.originalname });
     // La liseuse a pu envoyer une progression pour ce fichier avant qu'il soit ajouté.
     progress.alignStatuses(owner, [created.id]);
     res.status(201).json(toPublicBook(books.findById(owner, created.id) ?? created, []));

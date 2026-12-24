@@ -227,9 +227,9 @@ export function App() {
     goBack('/');
   }
 
-  function handleSaved(bookId: number) {
-    nextNoticeRef.current = () => notify('info', t('book.saved'));
-    goBack(bookPath(bookId));
+  function handleSaved(book: Book) {
+    nextNoticeRef.current = () => notify('info', t(book.details_in_file ? 'book.saved' : 'book.savedDetails'));
+    goBack(bookPath(book.id));
   }
 
   function handleEnriched(bookId: number, coverError: string | null) {
@@ -312,7 +312,7 @@ export function App() {
           <BookEditScreen
             bookId={route.bookId}
             onCancel={() => goBack(bookPath(route.bookId))}
-            onSaved={() => handleSaved(route.bookId)}
+            onSaved={handleSaved}
             onUnauthorized={handleUnauthorized}
           />
         ) : route.kind === 'enrich' ? (

@@ -6,7 +6,7 @@ import type { Config } from '../config.js';
 import type { Deposit, DepositInput } from '../epub/deposit.js';
 import { msg } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
-import type { ModuleLogCode, ModuleLogEntry, ModuleProblem, ModuleRecord, ModulesRepo } from '../repos/modules.js';
+import type { ModuleLogCode, ModuleLogEntry, ModuleMenu, ModuleProblem, ModuleRecord, ModulesRepo } from '../repos/modules.js';
 import type { UsersRepo } from '../repos/users.js';
 import { extractModule } from './archive.js';
 import { ModuleInstance, type InstanceTimings } from './instance.js';
@@ -26,6 +26,7 @@ export interface ModuleView {
   installed_at: number;
   /** Panneau du module, s'il en a un. */
   ui: { title: string } | null;
+  menu: ModuleMenu;
 }
 
 export interface ModuleChange {
@@ -33,6 +34,7 @@ export interface ModuleChange {
   user_id?: number | undefined;
   /** Réglages à changer ; ceux qui manquent ne changent pas. Un texte vide efface la valeur. */
   settings?: Record<string, string> | undefined;
+  menu?: { shown?: boolean | undefined; label?: string | undefined } | undefined;
 }
 
 export interface ModuleTimings extends InstanceTimings {
@@ -143,7 +145,7 @@ export class ModuleManager {
     });
   }
 
-  /** Change l'état, le destinataire ou les réglages. De nouveaux réglages redémarrent un module activé. */
+  /** Change l'état, le destinataire, l'entrée du menu ou les réglages. De nouveaux réglages redémarrent un module activé. */
   configure(id: string, change: ModuleChange): Promise<ModuleView> {
     this.assertEnabled();
     return this.exclusive(async () => {
@@ -153,6 +155,7 @@ export class ModuleManager {
         user_id: change.user_id ?? record.user_id,
         manifest: record.manifest,
         settings: { ...record.settings },
+        menu: { shown: change.menu?.shown ?? record.menu.shown, label: change.menu?.label ?? record.menu.label },
       };
       for (const [key, value] of Object.entries(change.settings ?? {})) {
         if (!record.manifest.settings.some((setting) => setting.key === key)) throw new HttpError(400, msg('modules.unknownSetting', { key }));
@@ -389,6 +392,7 @@ export class ModuleManager {
       last_run: record.last_run_at === null ? null : { at: record.last_run_at, ok: record.last_run_ok === true },
       installed_at: record.installed_at,
       ui: manifest.ui ? { title: manifest.ui.title } : null,
+      menu: record.menu,
     };
   }
 }

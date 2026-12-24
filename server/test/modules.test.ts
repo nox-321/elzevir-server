@@ -217,6 +217,20 @@ describe('Modules', () => {
       expect(incomplete).toMatchObject({ body: { state: 'failed', problem: { code: 'incomplete', detail: 'Neuf' } } });
     });
 
+    it('entrée du menu : absente par défaut, réglable, gardée à la mise à jour, sans redémarrer le module', async () => {
+      await setUp();
+      expect((await install(await moduleZip(IDLE))).body).toMatchObject({ menu: { shown: false, label: '' } });
+      expect((await patch({ menu: { shown: true } })).body).toMatchObject({ state: 'disabled', menu: { shown: true, label: '' } });
+      await patch({ enabled: true });
+      const before = await log();
+      expect((await patch({ menu: { label: '  Douze lettre  ' } })).body).toMatchObject({ state: 'running', menu: { shown: true, label: 'Douze lettre' } });
+      for (const menu of [{ label: 'Treize lettres' }, { shown: 1 }, { autre: true }]) expect((await patch({ menu })).status).toBe(400);
+      expect(await log()).toEqual(before);
+      await install(await moduleZip(IDLE, { version: '2.0.0' }));
+      expect(await view()).toMatchObject({ version: '2.0.0', state: 'running', menu: { shown: true, label: 'Douze lettre' } });
+      expect((await patch({ menu: { label: '' } })).body).toMatchObject({ menu: { shown: true, label: '' } });
+    });
+
     it('addBook : mêmes réponses que la route, pour le compte destinataire', async () => {
       await setUp();
       const folder = newFolder();

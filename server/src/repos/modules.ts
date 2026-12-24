@@ -6,6 +6,12 @@ export type ModuleGuard = 'busy' | 'recent';
 export type ModuleProblem = 'crashed' | 'start_failed' | 'incomplete';
 export type ModuleLogCode = 'started' | 'stopped' | 'task_failed' | 'request_failed' | ModuleProblem;
 
+/** Entrée du module dans le menu. `label` vide : le nom du module. */
+export interface ModuleMenu {
+  shown: boolean;
+  label: string;
+}
+
 export interface ModuleRecord {
   id: string;
   folder: string;
@@ -19,6 +25,7 @@ export interface ModuleRecord {
   last_run_at: number | null;
   last_run_ok: boolean | null;
   installed_at: number;
+  menu: ModuleMenu;
 }
 
 export interface ModuleLogEntry {
@@ -28,16 +35,19 @@ export interface ModuleLogEntry {
   message: string;
 }
 
-type ModuleRow = Omit<ModuleRecord, 'manifest' | 'settings' | 'enabled' | 'last_run_ok'> & {
+type ModuleRow = Omit<ModuleRecord, 'manifest' | 'settings' | 'enabled' | 'last_run_ok' | 'menu'> & {
   manifest_json: string;
   settings_json: string;
   enabled: number;
   last_run_ok: number | null;
+  menu_shown: number;
+  menu_label: string;
 };
 
 const MAX_LOG_ENTRIES = 200;
 
-function toRecord({ manifest_json: manifest, settings_json: settings, enabled, last_run_ok: ok, ...row }: ModuleRow): ModuleRecord {
+function toRecord(source: ModuleRow): ModuleRecord {
+  const { manifest_json: manifest, settings_json: settings, enabled, last_run_ok: ok, menu_shown: shown, menu_label: label, ...row } = source;
   return {
     ...row,
     // Un module installé avant la version 1.4.0 n'a pas `api` : c'était toujours 1.
@@ -45,6 +55,7 @@ function toRecord({ manifest_json: manifest, settings_json: settings, enabled, l
     settings: JSON.parse(settings) as Record<string, string>,
     enabled: enabled === 1,
     last_run_ok: ok === null ? null : ok === 1,
+    menu: { shown: shown === 1, label },
   };
 }
 
@@ -60,7 +71,7 @@ export class ModulesRepo {
     return row && toRecord(row);
   }
 
-  /** Nouveau module, désactivé, ou nouvelle version : réglages encore prévus, destinataire et état sont gardés. */
+  /** Nouveau module, désactivé, ou nouvelle version : réglages encore prévus, destinataire, état et entrée du menu sont gardés. */
   save(manifest: ModuleManifest, folder: string, userId: number): void {
     const run = this.db.transaction((): void => {
       const kept = Object.entries(this.find(manifest.id)?.settings ?? {}).filter(([key]) =>
@@ -78,10 +89,11 @@ export class ModulesRepo {
     run.immediate();
   }
 
-  configure(id: string, { enabled, user_id: userId, settings }: Pick<ModuleRecord, 'enabled' | 'user_id' | 'settings'>): void {
+  configure(id: string, change: Pick<ModuleRecord, 'enabled' | 'user_id' | 'settings' | 'menu'>): void {
+    const { enabled, user_id: userId, settings, menu } = change;
     this.db
-      .prepare('UPDATE modules SET enabled = ?, user_id = ?, settings_json = ? WHERE id = ?')
-      .run(enabled ? 1 : 0, userId, JSON.stringify(settings), id);
+      .prepare('UPDATE modules SET enabled = ?, user_id = ?, settings_json = ?, menu_shown = ?, menu_label = ? WHERE id = ?')
+      .run(enabled ? 1 : 0, userId, JSON.stringify(settings), menu.shown ? 1 : 0, menu.label, id);
   }
 
   setGuard(id: string, guard: ModuleGuard | null): void {

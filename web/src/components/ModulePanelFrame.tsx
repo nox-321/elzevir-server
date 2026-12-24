@@ -44,7 +44,15 @@ export function ModulePanel({ module, onReload }: { module: ServerModule; onRelo
   );
 }
 
-function ModulePanelFrame({ id, title, onReload }: { id: string; title: string; onReload: () => void }) {
+interface ModulePanelFrameProps {
+  id: string;
+  title: string;
+  /** Le panneau remplit la page au lieu de tenir dans les réglages. */
+  fullPage?: boolean;
+  onReload: () => void;
+}
+
+export function ModulePanelFrame({ id, title, fullPage = false, onReload }: ModulePanelFrameProps) {
   const language = useLanguage();
   const theme = useSyncExternalStore(subscribeToThemeChoice, getResolvedTheme);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -63,7 +71,7 @@ function ModulePanelFrame({ id, title, onReload }: { id: string; title: string; 
       // Un nouveau cadre plutôt qu'une nouvelle adresse, qui ajouterait une étape au bouton « Précédent ».
       key={url}
       ref={frameRef}
-      className="module-panel-frame"
+      className={fullPage ? 'module-page-frame' : 'module-panel-frame'}
       src={url}
       title={title}
       sandbox="allow-scripts allow-same-origin allow-forms"

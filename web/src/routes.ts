@@ -7,6 +7,7 @@ export type Route =
   | { kind: 'statistics' }
   | { kind: 'trash' }
   | { kind: 'settings' }
+  | { kind: 'module'; moduleId: string }
   | { kind: 'book'; bookId: number }
   | { kind: 'edit'; bookId: number }
   | { kind: 'enrich'; bookId: number };
@@ -24,6 +25,8 @@ export function parseRoute(pathname: string, search: string): Route {
   if (pathname === '/statistics') return { kind: 'statistics' };
   if (pathname === '/trash') return { kind: 'trash' };
   if (pathname === '/settings') return { kind: 'settings' };
+  const moduleId = /^\/modules\/([a-z0-9][a-z0-9-]*)\/?$/.exec(pathname)?.[1];
+  if (moduleId !== undefined) return { kind: 'module', moduleId };
   const book = /^\/books\/(\d+)(?:\/(edit|enrich))?$/.exec(pathname);
   const bookId = parseId(book?.[1]);
   if (bookId !== null) return { kind: (book?.[2] as 'edit' | 'enrich' | undefined) ?? 'book', bookId };
@@ -36,6 +39,10 @@ export function libraryPath(shelfId: number | null): string {
 
 export function highlightsPath(bookId: number | null): string {
   return bookId === null ? '/highlights' : `/highlights?book=${bookId}`;
+}
+
+export function modulePath(moduleId: string): string {
+  return `/modules/${moduleId}`;
 }
 
 export function bookPath(bookId: number): string {
@@ -60,7 +67,8 @@ export function parseReadPath(pathname: string): number | null {
   return parseId(/^\/books\/(\d+)\/read\/?$/.exec(pathname)?.[1]);
 }
 
-export function pageTitle(route: Route): string {
+/** `moduleTitle` : titre du panneau affiché, connu une fois les modules lus. */
+export function pageTitle(route: Route, moduleTitle?: string): string {
   switch (route.kind) {
     case 'shelves':
       return t('page.shelves');
@@ -72,6 +80,8 @@ export function pageTitle(route: Route): string {
       return t('page.trash');
     case 'settings':
       return t('page.settings');
+    case 'module':
+      return moduleTitle === undefined ? t('page.moduleUnknown') : t('page.module', { title: moduleTitle });
     case 'book':
       return t('page.book');
     case 'edit':

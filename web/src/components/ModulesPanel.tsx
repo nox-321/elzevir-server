@@ -9,7 +9,12 @@ import { ModulePanel } from './ModulePanelFrame';
 import type { Notify } from './Notice';
 import { SettingsRow } from './SettingsRow';
 
+/** Limite du serveur. */
+const MENU_LABEL_MAX = 12;
+
 interface ModulesPanelProps {
+  /** Modules relus, dont dépend le menu. */
+  onModules: (modules: ServerModule[]) => void;
   notify: Notify;
   onUnauthorized: () => void;
 }
@@ -21,7 +26,7 @@ interface ModulesData {
 }
 
 /** Modules du serveur, réservés aux administrateurs. `<bdi>` : ces textes viennent des modules. */
-export function ModulesPanel({ notify, onUnauthorized }: ModulesPanelProps) {
+export function ModulesPanel({ onModules, notify, onUnauthorized }: ModulesPanelProps) {
   const t = useTranslate();
   const language = useLanguage();
   const panelId = useId();
@@ -33,12 +38,13 @@ export function ModulesPanel({ notify, onUnauthorized }: ModulesPanelProps) {
     setError(null);
     try {
       const { enabled, modules } = await api.listModules();
+      onModules(modules);
       setData({ enabled, modules, accounts: enabled ? await api.listAccounts() : [] });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onUnauthorized();
       else setError(formatError(err));
     }
-  }, [onUnauthorized]);
+  }, [onModules, onUnauthorized]);
 
   useEffect(() => {
     void load();
@@ -156,6 +162,7 @@ function ModuleForm({ module, accounts, onChanged, onUnauthorized }: ModuleFormP
   const [recipient, setRecipient] = useState(module.user_id);
   /** Saisie en cours ; un secret n'y est que s'il est remplacé, ou effacé par un texte vide. */
   const [values, setValues] = useState<Record<string, string>>({});
+  const [menu, setMenu] = useState(module.menu);
   const [saved, setSaved] = useState(false);
   const enabled = module.state !== 'disabled';
   const { problem } = module;
@@ -163,6 +170,11 @@ function ModuleForm({ module, accounts, onChanged, onUnauthorized }: ModuleFormP
   function edit(key: string, value: string) {
     setSaved(false);
     setValues((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function editMenu(change: Partial<ServerModule['menu']>) {
+    setSaved(false);
+    setMenu((prev) => ({ ...prev, ...change }));
   }
 
   /** Champ de secret vidé à la main : la valeur enregistrée est gardée. Seul le bouton l'efface. */
@@ -178,6 +190,7 @@ function ModuleForm({ module, accounts, onChanged, onUnauthorized }: ModuleFormP
         ...change,
         ...(recipient !== null ? { user_id: recipient } : {}),
         ...(Object.keys(values).length > 0 ? { settings: values } : {}),
+        ...(module.ui ? { menu } : {}),
       });
       setValues({});
       setSaved(true);
@@ -252,6 +265,28 @@ function ModuleForm({ module, accounts, onChanged, onUnauthorized }: ModuleFormP
           </div>
         );
       })}
+      {module.ui && (
+        <>
+          <label className="module-menu-toggle">
+            <input type="checkbox" checked={menu.shown} disabled={busy} onChange={(event) => editMenu({ shown: event.target.checked })} />
+            {t('modules.menuShown')}
+          </label>
+          {menu.shown && (
+            <label className="field">
+              <span>{t('modules.menuLabel', { max: MENU_LABEL_MAX })}</span>
+              <input
+                type="text"
+                autoComplete="off"
+                maxLength={MENU_LABEL_MAX}
+                placeholder={module.name}
+                value={menu.label}
+                onChange={(event) => editMenu({ label: event.target.value })}
+                disabled={busy}
+              />
+            </label>
+          )}
+        </>
+      )}
       {enabled ? (
         <>
           <button type="submit" className="btn btn-primary" disabled={busy}>

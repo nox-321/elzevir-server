@@ -271,6 +271,14 @@ export function QuoteIcon({ size = 18, className }: IconProps) {
   );
 }
 
+export function ModuleIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M5 8h4V6.5a2 2 0 0 1 4 0V8h4v4h1.5a2 2 0 0 1 0 4H17v4H5v-4h1a2 2 0 0 0 0-4H5V8Z" />
+    </svg>
+  );
+}
+
 export function StatisticsIcon({ size = 18, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>

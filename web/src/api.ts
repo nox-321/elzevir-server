@@ -81,6 +81,8 @@ export interface ServerModule {
   installed_at: number;
   /** Panneau du module, s'il en a un. */
   ui: { title: string } | null;
+  /** Entrée du module dans le menu ; `label` vide : son nom. */
+  menu: { shown: boolean; label: string };
 }
 
 export interface ModuleChange {
@@ -88,6 +90,7 @@ export interface ModuleChange {
   user_id?: number;
   /** Seuls ces réglages changent ; un texte vide efface la valeur. */
   settings?: Record<string, string>;
+  menu?: { shown?: boolean; label?: string };
 }
 
 export interface ModuleLogEntry {

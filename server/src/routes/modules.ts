@@ -15,11 +15,15 @@ import { refuseUnreadableForm } from './books.js';
 
 const installSchema = z.object({ password: z.string().min(1).max(1000) });
 
+/** Un libellé plus long ne tiendrait pas dans la barre d'un téléphone. */
+const MAX_MENU_LABEL = 12;
+
 const changeSchema = z
   .strictObject({
     enabled: z.boolean().optional(),
     user_id: z.number().int().min(1).optional(),
     settings: z.record(z.string(), z.string().trim().max(2000)).optional(),
+    menu: z.strictObject({ shown: z.boolean().optional(), label: z.string().trim().max(MAX_MENU_LABEL).optional() }).optional(),
   })
   .refine((change) => Object.keys(change).length > 0);
 

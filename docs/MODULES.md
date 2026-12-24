@@ -31,6 +31,7 @@ Without `MODULES_ENABLED=true`, no module is installed or loaded, including thos
 3. The row shows the state and the last run. The log keeps the last 200 lines, which also go to the server's output as `[module:<id>]`.
 
 4. If the module has a **panel**, it appears under its row, with an **Open** button while the module is running. The books it adds go to the recipient chosen in step 2, whoever is using the panel. Only administrators can open it.
+5. To open that panel from the menu, tick **Show in the menu**, with a label of 12 characters at most if the module's name is too long, then save. The entry appears after the application's own, for administrators only and only while the module is running. It opens the panel on a full page, at `/modules/<id>`. On a phone, the bar has room for one module; from two on, they are listed under **More**.
 
 **Updating**: install the new zip. The same `id` makes it an update: settings, recipient, data and state are kept, and the new version starts if the module was enabled. There is no automatic return to the old version if the new one fails; install the old zip again.
 
@@ -210,10 +211,10 @@ There is no access to the raw response: no streaming, no binary content.
 
 | Field | Value |
 |---|---|
-| `ui.title` | 1 to 40 characters, shown next to the **Open** button |
+| `ui.title` | 1 to 40 characters, shown next to the **Open** button; also the title of the full page |
 | `ui.panel` | an `.html` file of the zip, **in a subfolder**: everything in that folder can be downloaded by an administrator, so keep your code out of it |
 
-The page is shown in an iframe, at `/api/modules/<id>/panel/`. Use relative addresses: `panel.js` for a file next to it, `../runtime/search` for a route.
+The page is shown in an iframe, at `/api/modules/<id>/panel/`: under the module's row in Settings, or on a full page, edge to edge, when opened from the menu (server 1.4.1 or later). Leave your own margins, make it work from 320 px wide, and use `min-height: 100vh` on `body` to fill the height in both cases. Use relative addresses: `panel.js` for a file next to it, `../runtime/search` for a route.
 
 - Files served: `.html`, `.js`, `.css`, `.svg`, `.png`, `.jpg`, `.webp`, `.woff2` and `.json`. Names starting with a dot and symbolic links are not.
 - **No inline script and nothing from another site**, images included: the content security policy blocks them. To show a remote cover, have a route fetch it and return it as a `data:` address in its JSON; limit its size yourself.
@@ -225,7 +226,7 @@ The page is shown in an iframe, at `/api/modules/<id>/panel/`. Use relative addr
   window.parent.postMessage({ type: 'elzevir:reload' }, location.origin);
   ```
 
-  Settings then refresh the state of the modules. The library itself is read again each time it is opened. Show your own confirmation in the panel.
+  Elzevir then refreshes the state of the modules. The library itself is read again each time it is opened. Show your own confirmation in the panel.
 
 The iframe and its policy avoid mistakes; **they do not contain a malicious module**. The panel has the same origin as Elzevir and acts with the administrator's session.
 

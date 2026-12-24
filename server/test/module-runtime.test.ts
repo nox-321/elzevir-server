@@ -487,6 +487,10 @@ describe('Panneau d’un module, côté web', async () => {
   const web = (await import(pathToFileURL(file).href)) as {
     modulePanelUrl(id: string, language: string, theme: string): string;
     canOpenPanel(module: { ui: { title: string } | null; state: string }): boolean;
+    menuEntries(
+      modules: Array<{ id: string; name: string; state: string; ui: { title: string } | null; menu: { shown: boolean; label: string } }>,
+      language: string,
+    ): Array<{ id: string; label: string }>;
     isReloadRequest(event: { origin: string; source: unknown; data: unknown }, origin: string, frame: unknown): boolean;
   };
 
@@ -501,6 +505,34 @@ describe('Panneau d’un module, côté web', async () => {
     for (const module of [{ ui: null, state: 'running' }, { ui, state: 'failed' }, { ui, state: 'disabled' }]) {
       expect(web.canOpenPanel(module)).toBe(false);
     }
+  });
+
+  it('menu : modules choisis et démarrés, triés par libellé', () => {
+    const module = (id: string, label: string, change = {}) => ({
+      id,
+      name: `Nom ${id}`,
+      state: 'running',
+      ui: { title: 'Panneau' },
+      menu: { shown: true, label },
+      ...change,
+    });
+    const modules = [
+      module('z', 'Zèbre'),
+      module('a', ''),
+      module('b', 'été'),
+      module('c', 'Etau'),
+      module('cache', 'A', { menu: { shown: false, label: 'A' } }),
+      module('echec', 'A', { state: 'failed' }),
+      module('arrete', 'A', { state: 'disabled' }),
+      module('sans-panneau', 'A', { ui: null }),
+    ];
+    expect(web.menuEntries(modules, 'fr')).toEqual([
+      { id: 'c', label: 'Etau' },
+      { id: 'b', label: 'été' },
+      { id: 'a', label: 'Nom a' },
+      { id: 'z', label: 'Zèbre' },
+    ]);
+    expect(web.menuEntries([], 'fr')).toEqual([]);
   });
 
   it('n’accepte un message que de sa propre origine et de son propre cadre', () => {

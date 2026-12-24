@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ApiError, api, formatError, type AccountSettings, type UserSession } from '../api';
+import { ApiError, api, formatError, type AccountSettings, type ServerModule, type UserSession } from '../api';
 import { AccountSelect } from '../components/AccountSelect';
 import { AccountsPanel } from '../components/AccountsPanel';
 import { CopyField } from '../components/CopyField';
@@ -19,6 +19,7 @@ import { getThemeChoice, setThemeChoice, subscribeToThemeChoice, THEME_CHOICES }
 interface SettingsScreenProps {
   user: UserSession;
   onSettingsChange: (change: Partial<AccountSettings>) => void;
+  onModules: (modules: ServerModule[]) => void;
   notify: Notify;
   loggingOut: boolean;
   onLogout: () => void;
@@ -31,6 +32,7 @@ const GUIDE_STEPS = ['key', 'menu', 'server', 'login', 'matching', 'auto'] as co
 export function SettingsScreen({
   user,
   onSettingsChange,
+  onModules,
   notify,
   loggingOut,
   onLogout,
@@ -105,7 +107,7 @@ export function SettingsScreen({
             <AccountsPanel ownId={user.id} notify={notify} onUnauthorized={onUnauthorized} />
           </SettingsSection>
           <SettingsSection title={t('settings.modules')}>
-            <ModulesPanel notify={notify} onUnauthorized={onUnauthorized} />
+            <ModulesPanel onModules={onModules} notify={notify} onUnauthorized={onUnauthorized} />
           </SettingsSection>
         </>
       )}

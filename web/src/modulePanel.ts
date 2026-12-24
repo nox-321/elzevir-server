@@ -1,3 +1,5 @@
+import type { ServerModule } from './api';
+
 /** Message par lequel un panneau signale qu'il a changé la bibliothèque. */
 const RELOAD_MESSAGE = 'elzevir:reload';
 
@@ -9,6 +11,20 @@ export function modulePanelUrl(id: string, language: string, theme: 'light' | 'd
 /** Un panneau ne répond que si son module est démarré. */
 export function canOpenPanel({ ui, state }: { ui: { title: string } | null; state: string }): boolean {
   return ui !== null && state === 'running';
+}
+
+export interface MenuEntry {
+  id: string;
+  label: string;
+}
+
+/** Modules à montrer dans le menu, triés par libellé. */
+export function menuEntries(modules: readonly Pick<ServerModule, 'id' | 'name' | 'ui' | 'state' | 'menu'>[], language: string): MenuEntry[] {
+  const { compare } = new Intl.Collator(language, { sensitivity: 'base', numeric: true });
+  return modules
+    .filter((module) => module.menu.shown && canOpenPanel(module))
+    .map(({ id, name, menu }) => ({ id, label: menu.label || name }))
+    .sort((a, b) => compare(a.label, b.label) || compare(a.id, b.id));
 }
 
 /** Vrai pour une demande de rechargement envoyée par `frame`, le cadre du panneau, depuis cette même origine. */

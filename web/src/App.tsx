@@ -6,6 +6,7 @@ import { setDateTimeFormats } from './dateFormats';
 import { setLanguageChoice } from './i18n/language';
 import { useTranslate } from './i18n/useTranslate';
 import { IN_APP_STATE, isInApp, NO_LAYERS, parseLayers, type Layers, type LibraryPanel } from './layers';
+import { canOpenPanel } from './modulePanel';
 import { bookPath, editPath, enrichPath, libraryPath, pageTitle, parseRoute, type Route } from './routes';
 import { BookDetailScreen } from './screens/BookDetailScreen';
 import { BookEditScreen } from './screens/BookEditScreen';
@@ -13,11 +14,13 @@ import { EnrichScreen } from './screens/EnrichScreen';
 import { HighlightsScreen } from './screens/HighlightsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { LoginScreen } from './screens/LoginScreen';
+import { ModuleScreen } from './screens/ModuleScreen';
 import { PasswordChangeScreen } from './screens/PasswordChangeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShelvesScreen } from './screens/ShelvesScreen';
 import { StatisticsScreen } from './screens/StatisticsScreen';
 import { TrashScreen } from './screens/TrashScreen';
+import { useServerModules } from './useServerModules';
 
 /** Écran affiché et ce qui le recouvre, toujours lus depuis l'historique du navigateur. */
 interface View {
@@ -32,6 +35,7 @@ function currentView(): View {
 
 /** Distingue les écrans ; changer d'étagère ou de volet n'en change pas. */
 function screenKey(route: Route): string {
+  if (route.kind === 'module') return `module-${route.moduleId}`;
   return 'bookId' in route ? `${route.kind}-${route.bookId}` : route.kind;
 }
 
@@ -127,12 +131,19 @@ export function App() {
 
   const signedOut = !user;
   const mustChangePassword = user?.must_change_password === true;
+  const screen = screenKey(route);
+  const handleUnauthorized = useCallback(() => {
+    setUser(null);
+  }, []);
+  const adminId = user?.role === 'admin' && !mustChangePassword ? user.id : null;
+  const serverModules = useServerModules(adminId, screen, handleUnauthorized);
+  const openModule = route.kind === 'module' ? serverModules.modules?.find(({ id }) => id === route.moduleId) : undefined;
+  const moduleTitle = openModule && canOpenPanel(openModule) ? openModule.ui?.title : undefined;
   useEffect(() => {
-    document.title = signedOut ? t('page.login') : mustChangePassword ? t('page.password') : pageTitle(route);
-  }, [route, signedOut, mustChangePassword, t]);
+    document.title = signedOut ? t('page.login') : mustChangePassword ? t('page.password') : pageTitle(route, moduleTitle);
+  }, [route, moduleTitle, signedOut, mustChangePassword, t]);
 
   // Le bouton qui a changé d'écran a disparu avec l'ancien : le clavier repart du contenu.
-  const screen = screenKey(route);
   useEffect(() => {
     if (document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });
   }, [screen]);
@@ -207,10 +218,6 @@ export function App() {
 
   // Le volet de filtres peut être ouvert par-dessus la sélection.
   const stopSelecting = useCallback(() => closeLayers(viewRef.current.layers.panel ? 2 : 1), [closeLayers]);
-
-  const handleUnauthorized = useCallback(() => {
-    setUser(null);
-  }, []);
 
   async function restoreBook(bookId: number) {
     setNotice(null);
@@ -297,9 +304,9 @@ export function App() {
 
   return (
     <div className={`app-shell${route.kind === 'edit' || route.kind === 'enrich' ? ' app-shell--editing' : ''}`}>
-      {!layers.selecting && <MainNav route={route} onNavigate={navigate} />}
+      {!layers.selecting && <MainNav route={route} modules={serverModules.modules} onNavigate={navigate} />}
 
-      <main className="container main-content" ref={mainRef} tabIndex={-1}>
+      <main className={`container main-content${moduleTitle === undefined ? '' : ' main-content--module'}`} ref={mainRef} tabIndex={-1}>
         {route.kind === 'book' ? (
           <BookDetailScreen
             bookId={route.bookId}
@@ -341,11 +348,22 @@ export function App() {
           <SettingsScreen
             user={user}
             onSettingsChange={handleSettingsChange}
+            onModules={serverModules.setModules}
             notify={notify}
             loggingOut={loggingOut}
             onLogout={() => void handleLogout()}
             onNavigate={navigate}
             onUnauthorized={handleUnauthorized}
+          />
+        ) : route.kind === 'module' ? (
+          <ModuleScreen
+            key={route.moduleId}
+            moduleId={route.moduleId}
+            isAdmin={user.role === 'admin'}
+            modules={serverModules.modules}
+            error={serverModules.error}
+            onReload={serverModules.reload}
+            onNavigate={navigate}
           />
         ) : (
           <LibraryScreen

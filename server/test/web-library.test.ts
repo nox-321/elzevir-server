@@ -1,0 +1,100 @@
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+/** Modules purs de `web/`, chargés par chemin calculé pour que `tsc` côté serveur ne les suive pas. */
+const load = (path: string) => import(pathToFileURL(fileURLToPath(new URL(`../../web/src/${path}`, import.meta.url))).href);
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let selection: any;
+let uploads: any;
+let layers: any;
+let format: any;
+
+beforeAll(async () => {
+  [selection, uploads, layers, format] = await Promise.all(['selection.ts', 'uploads.ts', 'layers.ts', 'format.ts'].map(load));
+});
+
+const book = (id: number) => ({ id, title: `Livre ${id}` });
+
+describe('sélection multiple', () => {
+  it('coche, décoche et garde les livres des autres pages', () => {
+    let current = selection.toggleBook(selection.EMPTY_SELECTION, book(1));
+    current = selection.togglePage(current, [book(2), book(3)]);
+    expect([...current.keys()]).toEqual([1, 2, 3]);
+    expect(selection.isPageSelected(current, [book(2), book(3)])).toBe(true);
+    current = selection.togglePage(current, [book(2), book(3)]);
+    expect([...current.keys()]).toEqual([1]);
+    expect(selection.toggleBook(current, book(1)).size).toBe(0);
+    expect(selection.isPageSelected(current, [])).toBe(false);
+  });
+
+  it('annonce les succès complets et partiels', () => {
+    expect(selection.selectionTitle(1)).toBe('1 sélectionné');
+    expect(selection.selectionTitle(2)).toBe('2 sélectionnés');
+    expect(selection.bulkMessage({ kind: 'sync', enabled: true }, 5, 5)).toBe('5 livres marqués pour la liseuse');
+    expect(selection.bulkMessage({ kind: 'trash' }, 4, 5)).toBe('4 sur 5 livres mis à la corbeille');
+  });
+
+  it('continue après un échec, dans l’ordre', async () => {
+    const seen: number[] = [];
+    const result = await selection.runBatch([1, 2, 3], async (id: number) => {
+      seen.push(id);
+      if (id === 2) throw new Error('refus');
+    });
+    expect(seen).toEqual([1, 2, 3]);
+    expect(result.done).toEqual([1, 3]);
+    expect(result.failed.map((failure: any) => failure.item)).toEqual([2]);
+    expect(result.aborted).toBe(false);
+  });
+
+  it('s’arrête sur une erreur fatale (session expirée)', async () => {
+    const seen: number[] = [];
+    const result = await selection.runBatch(
+      [1, 2, 3],
+      async (id: number) => {
+        seen.push(id);
+        if (id === 2) throw new Error('401');
+      },
+      { isFatal: () => true },
+    );
+    expect(seen).toEqual([1, 2]);
+    expect(result.aborted).toBe(true);
+  });
+});
+
+describe('ajout de livres', () => {
+  it('reconnaît les EPUB et résume le résultat', () => {
+    expect(['a.epub', 'B.EPUB', 'c.pdf', 'epub'].map(uploads.isEpubName)).toEqual([true, true, false, false]);
+    const items = [
+      { id: 1, fileName: 'a.epub', state: { kind: 'done', bookId: 1 } },
+      { id: 2, fileName: 'b.epub', state: { kind: 'done', bookId: 2 } },
+      { id: 3, fileName: 'c.pdf', state: { kind: 'error', message: 'Refusé', bookId: null } },
+    ];
+    expect(uploads.uploadSummary(items)).toBe('2 livres ajoutés, 1 fichier refusé');
+    expect(uploads.uploadLabel({ kind: 'sending', fraction: 1 })).toBe('Traitement…');
+    expect(uploads.uploadFraction({ kind: 'sending', fraction: 0.5 })).toBe(0.5);
+  });
+});
+
+describe('couches de la bibliothèque', () => {
+  it('ignore un état d’historique absent ou malformé', () => {
+    for (const state of [null, 'x', {}, { selecting: true }, { depth: 2 }, { panel: 'autre', depth: 1 }]) {
+      expect(layers.parseLayers(state)).toEqual(layers.NO_LAYERS);
+    }
+    expect(layers.parseLayers({ selecting: true, panel: 'filters', depth: 2 })).toEqual({
+      selecting: true,
+      panel: 'filters',
+      depth: 2,
+    });
+  });
+});
+
+describe('mise en forme', () => {
+  it('écrit auteurs, série et nombre de livres', () => {
+    expect(format.formatAuthors([])).toBe('Auteur inconnu');
+    expect(format.formatAuthors([{ name: 'A' }, { name: 'B' }])).toBe('A, B');
+    expect(format.formatSeries({ series: 'Cycle', series_index: 0 })).toBe('Cycle · T.0');
+    expect(format.formatSeries({ series: null, series_index: 2 })).toBeNull();
+    expect([0, 1, 3].map(format.formatBookCount)).toEqual(['0 livre', '1 livre', '3 livres']);
+  });
+});

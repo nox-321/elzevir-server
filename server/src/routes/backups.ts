@@ -1,0 +1,89 @@
+import express, { type Router } from 'express';
+import { z } from 'zod';
+import { issueKey, msg, type LocalizedText } from '../i18n/text.js';
+import { HttpError } from '../lib/errors.js';
+import { parseWith } from '../lib/validate.js';
+import type { BackupsRepo } from '../repos/backups.js';
+import { userId } from './books.js';
+import { countUpload, createDeviceRouter, deviceFields, readIdentity, requireJson, type DeviceRouterDeps } from './device.js';
+
+const MAX_BODY = '1mb';
+const MAX_FILES = 40;
+const MAX_FILE_NAME = 120;
+const MAX_DEPTH = 32;
+
+/** Chemin relatif de trois segments au plus ; ni `..`, ni segment vide ou commençant par un point. */
+const FILE_NAME = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*(\/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*){0,2}$/;
+
+export interface BackupsRouterDeps extends DeviceRouterDeps {
+  backups: BackupsRepo;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Défaut d'une valeur issue de `JSON.parse`, ou `null`. La récursion s'arrête à `MAX_DEPTH`. */
+function findDefect(value: unknown, depth = 1): LocalizedText | null {
+  // `1e999` devient l'infini, que JSON ne sait pas réécrire : il serait remplacé par `null` sans prévenir.
+  if (typeof value === 'number' && !Number.isFinite(value)) return msg('backup.numberOutOfRange');
+  if (typeof value !== 'object' || value === null) return null;
+  if (depth > MAX_DEPTH) return msg('backup.tooDeep', { max: MAX_DEPTH });
+  for (const child of Object.values(value)) {
+    const defect = findDefect(child, depth + 1);
+    if (defect) return defect;
+  }
+  return null;
+}
+
+function findFilesDefect(files: Record<string, unknown>): LocalizedText | null {
+  const entries = Object.entries(files);
+  if (entries.length < 1 || entries.length > MAX_FILES) return msg('backup.fileCount', { max: MAX_FILES });
+  for (const [name, content] of entries) {
+    if (name.length > MAX_FILE_NAME || !FILE_NAME.test(name)) return msg('backup.fileName');
+    const defect = isPlainObject(content) ? findDefect(content) : msg('backup.objectExpected');
+    if (defect) return msg('backup.fileDefect', { name, defect });
+  }
+  return null;
+}
+
+// `z.custom` et non `z.record` : la table est conservée telle quelle, sans clé écartée en silence (`__proto__`).
+const backupSchema = z.strictObject({
+  format: z.literal(1),
+  ...deviceFields,
+  koreader_version: z.string().min(1).max(40),
+  files: z.custom<Record<string, unknown>>(isPlainObject, { message: issueKey('backup.objectExpected') }).superRefine((files, ctx) => {
+    const defect = findFilesDefect(files);
+    if (defect) ctx.addIssue({ code: 'custom', params: { text: defect } });
+  }),
+});
+
+/** Sauvegardes des réglages de KOReader, sous `/device/backups`. */
+export function createBackupsRouter({ backups, ...deps }: BackupsRouterDeps): Router {
+  return createDeviceRouter(deps, 'backup.httpsRequired', (router) => {
+    router.post(
+      '/',
+      countUpload(deps.uploadLimiter, 'backup.tooMany'),
+      requireJson,
+      express.json({ limit: MAX_BODY }),
+      (req, res) => {
+        const document = parseWith(backupSchema, req.body);
+        const createdAt = Math.floor(Date.now() / 1000);
+        const id = backups.create(userId(req), document, readIdentity(document), createdAt);
+        res.status(201).json({ id, created_at: createdAt });
+      },
+    );
+
+    router.get('/', (req, res) => {
+      res.json(backups.list(userId(req)));
+    });
+
+    router.get('/:id', (req, res) => {
+      const raw = req.params['id'] ?? '';
+      const id = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+      const content = Number.isSafeInteger(id) ? backups.findContent(userId(req), id) : undefined;
+      if (content === undefined) throw new HttpError(404, 'backup.notFound');
+      res.type('application/json').send(content);
+    });
+  });
+}

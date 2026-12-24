@@ -1,0 +1,639 @@
+import type { DateFormat, TimeFormat } from './dateFormats';
+import { getLanguage, t } from './i18n/language';
+import type { LanguageChoice } from './i18n/languages';
+import type { LibraryMode } from './sharing';
+
+export type Role = 'admin' | 'member';
+
+export type BookStatus = 'to_read' | 'reading' | 'read' | 'archived';
+
+export const BOOK_STATUS_LIST: readonly BookStatus[] = ['to_read', 'reading', 'read', 'archived'];
+
+/** Réglages du compte, valables sur tous ses appareils. */
+export interface AccountSettings {
+  /** Vaut aussi pour le catalogue OPDS. */
+  language: LanguageChoice;
+  date_format: DateFormat;
+  time_format: TimeFormat;
+}
+
+export interface UserSession extends AccountSettings {
+  id: number;
+  username: string;
+  role: Role;
+  sync_key_md5?: string;
+  /** Mot de passe temporaire : rien d'autre n'est permis avant d'en avoir choisi un. */
+  must_change_password: boolean;
+  /** Réglage du serveur. */
+  library_mode: LibraryMode;
+}
+
+/** Compte vu par un administrateur. */
+export interface Account {
+  id: number;
+  username: string;
+  role: Role;
+  must_change_password: boolean;
+  /** Livres ajoutés par ce compte, hors corbeille puis dans la corbeille. */
+  book_count: number;
+  trash_count: number;
+  /** Parmi eux, ceux qu'aucun autre compte n'a ajoutés. */
+  sole_book_count: number;
+  sole_trash_count: number;
+}
+
+/** Réponse à une création ou à une réinitialisation : seul moment où le mot de passe temporaire est lisible. */
+export interface AccountWithPassword extends Account {
+  temporary_password: string;
+}
+
+/** Sort des livres d'un compte supprimé : repris par l'administrateur, ou effacés. */
+export type BookDisposal = 'transfer' | 'delete';
+
+export interface Author {
+  name: string;
+  file_as: string;
+}
+
+export interface BookShelfRef {
+  id: number;
+  name: string;
+}
+
+export interface ShelfSummary {
+  id: number;
+  name: string;
+  position: number;
+  book_count: number;
+}
+
+export interface SeriesSummary {
+  series: string;
+  count: number;
+}
+
+export interface TrashBook {
+  id: number;
+  title: string;
+  authors: Author[];
+  deleted_at: string;
+  purge_at: string;
+}
+
+export interface Book {
+  id: number;
+  title: string;
+  sort_title: string;
+  authors: Author[];
+  series: string | null;
+  series_index: number | null;
+  language: string | null;
+  isbn: string | null;
+  publisher: string | null;
+  published_date: string | null;
+  description: string | null;
+  file_hash_md5: string;
+  file_size: number;
+  has_cover: boolean;
+  status: BookStatus;
+  status_source: 'manual' | 'kosync';
+  sync_enabled: boolean;
+  /** Dernier téléchargement complet par la liseuse (date SQL, UTC). */
+  sent_at: string | null;
+  deleted_at: string | null;
+  added_at: string;
+  updated_at: string;
+  /** Partagé par ce compte avec tous les autres. */
+  shared: boolean;
+  /** Visible aussi grâce à un autre compte. */
+  shared_elsewhere: boolean;
+  /** Droits de ce compte, contrôlés par le serveur. */
+  can_edit: boolean;
+  can_share: boolean;
+  can_delete: boolean;
+  shelves: BookShelfRef[];
+}
+
+export interface BookHash {
+  hash_md5: string;
+  is_current: number;
+}
+
+export interface BookProgress {
+  /** De 0 à 1. */
+  percentage: number;
+  device: string;
+  /** Epoch en secondes. */
+  updated_at: number;
+}
+
+/** Livre tel que renvoyé par la liste ; les réponses aux modifications ne portent pas la progression. */
+export interface ListedBook extends Book {
+  progress: BookProgress | null;
+  /** Dans le dernier inventaire d'au moins une liseuse. */
+  on_device: boolean;
+}
+
+/** Liseuse d'où viennent des données. Sans identité (`null`) : envoyées par un ancien plugin, qui n'a que `device`. */
+export interface DeviceSource {
+  device: string;
+  device_id: string | null;
+  name: string | null;
+  model: string | null;
+}
+
+/** Liseuse où un livre a été vu, à la date de son dernier inventaire. */
+export interface DeviceSighting extends DeviceSource {
+  /** Epoch en secondes. */
+  seen_at: number;
+}
+
+export interface BookDetail extends Omit<ListedBook, 'on_device'> {
+  /** La plus récemment vue d'abord. */
+  devices: DeviceSighting[];
+  hashes: BookHash[];
+}
+
+export interface BookListResponse {
+  items: ListedBook[];
+  total: number;
+  page: number;
+  perPage: number;
+  /** Une liseuse au moins a envoyé son inventaire ; sinon, `on_device` ne dit rien. */
+  has_inventory: boolean;
+}
+
+/** Livres reçus d'un autre compte, ou que l'on partage. */
+export type ShareFilter = 'received' | 'given';
+
+/** Livres présents sur une liseuse, ou sur aucune, d'après les inventaires reçus. */
+export type DeviceFilter = 'present' | 'absent';
+
+export interface BookListParams {
+  page?: number;
+  perPage?: number;
+  status?: BookStatus;
+  series?: string;
+  shelf_id?: number;
+  q?: string;
+  share?: ShareFilter;
+  device?: DeviceFilter;
+}
+
+export interface BookPatch {
+  title?: string;
+  authors?: Array<{ name: string; file_as?: string }>;
+  series?: string | null;
+  series_index?: number | null;
+  language?: string | null;
+  isbn?: string | null;
+  publisher?: string | null;
+  published_date?: string | null;
+  description?: string | null;
+}
+
+/** Position dans l'EPUB : `cfi` est exact, `href` et `progression` (dans ce fichier) servent de repli. */
+export interface WebLocator {
+  href: string;
+  progression: number;
+  cfi: string;
+}
+
+export interface ReadingPosition {
+  /** De 0 à 1, dans tout le livre. */
+  percentage: number;
+  locator: WebLocator;
+}
+
+/** Dernières positions connues ; `updated_at` est un epoch en secondes. */
+export interface ReadingState {
+  web: (ReadingPosition & { updated_at: number }) | null;
+  device: BookProgress | null;
+}
+
+export type EnrichSource = 'openlibrary' | 'googlebooks';
+
+export interface EnrichValues {
+  title: string;
+  authors: Author[];
+  series: string;
+  series_index: number;
+  language: string;
+  isbn: string;
+  publisher: string;
+  published_date: string;
+  description: string;
+}
+
+export type EnrichField = keyof EnrichValues;
+
+/** Valeur proposée pour un champ ; `confidence` va de 0 à 100. */
+export type EnrichProposal = {
+  [Field in EnrichField]: { field: Field; value: EnrichValues[Field]; source: EnrichSource; confidence: number };
+}[EnrichField];
+
+export interface EnrichCover {
+  source: EnrichSource;
+  confidence: number;
+}
+
+export interface EnrichSourceStatus {
+  source: EnrichSource;
+  state: 'ok' | 'empty' | 'unavailable' | 'not_configured';
+  reason: 'timeout' | 'quota' | 'refused' | 'invalid' | 'error' | null;
+  match: 'isbn' | 'title_author' | 'title' | null;
+  /** Date (SQL, UTC) de la réponse utilisée. */
+  fetched_at: string | null;
+  cached: boolean;
+}
+
+export interface EnrichResult {
+  proposals: EnrichProposal[];
+  /** La meilleure d'abord ; vide si le livre a déjà une couverture. */
+  covers: EnrichCover[];
+  sources: EnrichSourceStatus[];
+}
+
+/** Sauvegarde des réglages d'une liseuse. `koreader_version` et `files` viennent de la liseuse. */
+export interface DeviceBackup extends DeviceSource {
+  id: number;
+  koreader_version: string;
+  /** Epoch en secondes. */
+  created_at: number;
+  /** En octets. */
+  size: number;
+  /** Noms des fichiers de réglages, sans leur contenu. */
+  files: string[];
+}
+
+/** Dernier inventaire d'une liseuse, compté en fichiers. */
+export interface DeviceInventory extends DeviceSource {
+  id: number;
+  /** Epoch en secondes. */
+  received_at: number;
+  matched: number;
+  unknown: number;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly existingBookId: number | null;
+
+  constructor(status: number, message: string, existingBookId: number | null = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.existingBookId = existingBookId;
+  }
+}
+
+interface ErrorPayload {
+  error?: unknown;
+  existing_book_id?: unknown;
+}
+
+function parseError(status: number, body: string): ApiError {
+  let message = t('error.http', { status });
+  let existingBookId: number | null = null;
+  try {
+    const data = JSON.parse(body) as ErrorPayload;
+    if (typeof data.error === 'string' && data.error.trim() !== '') {
+      message = data.error;
+    }
+    if (typeof data.existing_book_id === 'number') {
+      existingBookId = data.existing_book_id;
+    }
+  } catch {
+    if (status === 413) {
+      message = t('error.fileTooLarge', { max: 100 });
+    } else if (status >= 500) {
+      message = t('error.server');
+    }
+  }
+  return new ApiError(status, message, existingBookId);
+}
+
+/** Annonce la langue affichée, pour que le serveur traduise ses erreurs ; le compte l'emporte s'il en a choisi une. */
+function languageHeader(): { 'Accept-Language': string } {
+  return { 'Accept-Language': getLanguage() };
+}
+
+async function requestJson<T>(url: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: 'same-origin',
+      ...init,
+      headers: { ...init.headers, ...languageHeader() },
+    });
+  } catch {
+    throw new ApiError(0, t('error.network'));
+  }
+  if (!response.ok) {
+    throw parseError(response.status, await response.text());
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export const api = {
+  me(): Promise<UserSession> {
+    return requestJson<UserSession>('/api/auth/me');
+  },
+
+  login(username: string, password: string): Promise<UserSession> {
+    return requestJson<UserSession>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  logout(): Promise<void> {
+    return requestJson<void>('/api/auth/logout', { method: 'POST' });
+  },
+
+  /** Change les réglages donnés, et eux seuls. */
+  updateAccount(settings: Partial<AccountSettings>): Promise<Partial<AccountSettings>> {
+    return requestJson<Partial<AccountSettings>>('/api/auth/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+  },
+
+  generateSyncKey(password: string): Promise<{ sync_key: string }> {
+    return requestJson<{ sync_key: string }>('/api/auth/sync-key', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+  },
+
+  changePassword(current: string, next: string): Promise<void> {
+    return requestJson<void>('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current, next }),
+    });
+  },
+
+  listAccounts(): Promise<Account[]> {
+    return requestJson<Account[]>('/api/users');
+  },
+
+  createAccount(username: string, role: Role): Promise<AccountWithPassword> {
+    return requestJson<AccountWithPassword>('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, role }),
+    });
+  },
+
+  resetAccountPassword(id: number): Promise<AccountWithPassword> {
+    return requestJson<AccountWithPassword>(`/api/users/${id}/reset-password`, { method: 'POST' });
+  },
+
+  updateAccountRole(id: number, role: Role): Promise<Account> {
+    return requestJson<Account>(`/api/users/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  deleteAccount(id: number, books: BookDisposal): Promise<void> {
+    return requestJson<void>(`/api/users/${id}?books=${books}`, { method: 'DELETE' });
+  },
+
+  listBooks(params: BookListParams = {}): Promise<BookListResponse> {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.perPage !== undefined) query.set('perPage', String(params.perPage));
+    if (params.status) query.set('status', params.status);
+    if (params.series) query.set('series', params.series);
+    if (params.shelf_id !== undefined) query.set('shelf_id', String(params.shelf_id));
+    if (params.q && params.q.trim() !== '') query.set('q', params.q.trim());
+    if (params.share) query.set('share', params.share);
+    if (params.device) query.set('device', params.device);
+    const suffix = query.toString();
+    return requestJson<BookListResponse>(suffix ? `/api/books?${suffix}` : '/api/books');
+  },
+
+  /** Tous les livres correspondant aux filtres, page après page. */
+  async listAllBooks(
+    params: Omit<BookListParams, 'page' | 'perPage'>,
+  ): Promise<Pick<BookListResponse, 'items' | 'has_inventory'>> {
+    const books: ListedBook[] = [];
+    for (let page = 1; ; page += 1) {
+      const { items, total, has_inventory } = await api.listBooks({ ...params, page, perPage: 100 });
+      books.push(...items);
+      if (items.length === 0 || books.length >= total) return { items: books, has_inventory };
+    }
+  },
+
+  listSeries(): Promise<SeriesSummary[]> {
+    return requestJson<SeriesSummary[]>('/api/series');
+  },
+
+  getBook(id: number): Promise<BookDetail> {
+    return requestJson<BookDetail>(`/api/books/${id}`);
+  },
+
+  /** `fetch` ne donne pas l'avancement d'un envoi, d'où `XMLHttpRequest`. `onProgress` reçoit une part de 0 à 1. */
+  uploadBook(file: File, onProgress: (fraction: number) => void): Promise<Book> {
+    const form = new FormData();
+    form.append('file', file);
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('POST', '/api/books');
+      request.setRequestHeader('Accept-Language', getLanguage());
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+      };
+      request.onerror = () => reject(new ApiError(0, t('error.network')));
+      request.onload = () => {
+        if (request.status < 200 || request.status >= 300) {
+          reject(parseError(request.status, request.responseText));
+          return;
+        }
+        try {
+          resolve(JSON.parse(request.responseText) as Book);
+        } catch {
+          reject(new ApiError(request.status, t('error.unreadableResponse')));
+        }
+      };
+      request.send(form);
+    });
+  },
+
+  updateBook(id: number, patch: BookPatch): Promise<Book> {
+    return requestJson<Book>(`/api/books/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** Cherche de quoi compléter la fiche, sans la modifier. `refresh` ignore les réponses gardées par le serveur. */
+  enrichBook(id: number, refresh: boolean): Promise<EnrichResult> {
+    return requestJson<EnrichResult>(`/api/books/${id}/enrich`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh }),
+    });
+  },
+
+  enrichCoverUrl(id: number, source: EnrichSource): string {
+    return `/api/books/${id}/enrich/cover?source=${source}`;
+  },
+
+  applyEnrichCover(id: number, source: EnrichSource): Promise<void> {
+    return requestJson<void>(`/api/books/${id}/enrich/cover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+    });
+  },
+
+  async bookFile(id: number): Promise<Blob> {
+    let response: Response;
+    try {
+      response = await fetch(`/api/books/${id}/file`, { credentials: 'same-origin', headers: languageHeader() });
+      if (response.ok) return await response.blob();
+    } catch {
+      throw new ApiError(0, t('error.network'));
+    }
+    throw parseError(response.status, await response.text());
+  },
+
+  readingState(id: number): Promise<ReadingState> {
+    return requestJson<ReadingState>(`/api/books/${id}/progress`);
+  },
+
+  /** `keepalive` : la requête survit à la fermeture de la page. */
+  async saveReadingPosition(id: number, position: ReadingPosition, keepalive: boolean): Promise<void> {
+    await requestJson(`/api/books/${id}/progress`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(position),
+      keepalive,
+    });
+  },
+
+  updateBookStatus(id: number, status: BookStatus): Promise<Book> {
+    return requestJson<Book>(`/api/books/${id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  updateBookSync(id: number, enabled: boolean): Promise<Book> {
+    return requestJson<Book>(`/api/books/${id}/sync`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  updateBookSharing(id: number, shared: boolean): Promise<Book> {
+    return requestJson<Book>(`/api/books/${id}/share`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shared }),
+    });
+  },
+
+  deleteBook(id: number): Promise<void> {
+    return requestJson<void>(`/api/books/${id}`, { method: 'DELETE' });
+  },
+
+  restoreBook(id: number): Promise<Book> {
+    return requestJson<Book>(`/api/books/${id}/restore`, { method: 'POST' });
+  },
+
+  listShelves(): Promise<ShelfSummary[]> {
+    return requestJson<ShelfSummary[]>('/api/shelves');
+  },
+
+  createShelf(name: string): Promise<ShelfSummary> {
+    return requestJson<ShelfSummary>('/api/shelves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  updateShelf(id: number, patch: { name?: string; position?: number }): Promise<ShelfSummary> {
+    return requestJson<ShelfSummary>(`/api/shelves/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  },
+
+  deleteShelf(id: number): Promise<void> {
+    return requestJson<void>(`/api/shelves/${id}`, { method: 'DELETE' });
+  },
+
+  addBookToShelf(shelfId: number, bookId: number): Promise<void> {
+    return requestJson<void>(`/api/shelves/${shelfId}/books`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ book_id: bookId }),
+    });
+  },
+
+  removeBookFromShelf(shelfId: number, bookId: number): Promise<void> {
+    return requestJson<void>(`/api/shelves/${shelfId}/books/${bookId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  reorderShelfBooks(shelfId: number, bookIds: number[]): Promise<void> {
+    return requestJson<void>(`/api/shelves/${shelfId}/order`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ book_ids: bookIds }),
+    });
+  },
+
+  listTrash(): Promise<TrashBook[]> {
+    return requestJson<TrashBook[]>('/api/trash');
+  },
+
+  purgeTrashBook(id: number): Promise<void> {
+    return requestJson<void>(`/api/trash/${id}`, { method: 'DELETE' });
+  },
+
+  purgeExpiredTrash(): Promise<{ purged: number }> {
+    return requestJson<{ purged: number }>('/api/trash/purge', { method: 'POST' });
+  },
+
+  /** La plus récente d'abord. */
+  listBackups(): Promise<DeviceBackup[]> {
+    return requestJson<DeviceBackup[]>('/api/backups');
+  },
+
+  /** La plus récemment vue d'abord. */
+  listInventories(): Promise<DeviceInventory[]> {
+    return requestJson<DeviceInventory[]>('/api/inventories');
+  },
+
+  forgetInventory(id: number): Promise<void> {
+    return requestJson<void>(`/api/inventories/${id}`, { method: 'DELETE' });
+  },
+
+  coverUrl(book: Pick<Book, 'id' | 'updated_at'>): string {
+    return `/api/books/${book.id}/cover?v=${encodeURIComponent(book.updated_at)}`;
+  },
+};
+
+export function formatError(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message.trim() !== '') return error.message;
+  return t('error.unexpected');
+}

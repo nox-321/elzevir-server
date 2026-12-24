@@ -1,0 +1,72 @@
+import { t } from './i18n/language';
+
+export type Route =
+  | { kind: 'library'; shelfId: number | null }
+  | { kind: 'shelves' }
+  | { kind: 'trash' }
+  | { kind: 'settings' }
+  | { kind: 'book'; bookId: number }
+  | { kind: 'edit'; bookId: number }
+  | { kind: 'enrich'; bookId: number };
+
+function parseId(raw: string | null | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** Route d'une adresse interne ; toute adresse inconnue mène à la bibliothèque. */
+export function parseRoute(pathname: string, search: string): Route {
+  if (pathname === '/shelves') return { kind: 'shelves' };
+  if (pathname === '/trash') return { kind: 'trash' };
+  if (pathname === '/settings') return { kind: 'settings' };
+  const book = /^\/books\/(\d+)(?:\/(edit|enrich))?$/.exec(pathname);
+  const bookId = parseId(book?.[1]);
+  if (bookId !== null) return { kind: (book?.[2] as 'edit' | 'enrich' | undefined) ?? 'book', bookId };
+  return { kind: 'library', shelfId: parseId(new URLSearchParams(search).get('shelf')) };
+}
+
+export function libraryPath(shelfId: number | null): string {
+  return shelfId === null ? '/' : `/?shelf=${shelfId}`;
+}
+
+export function bookPath(bookId: number): string {
+  return `/books/${bookId}`;
+}
+
+export function editPath(bookId: number): string {
+  return `/books/${bookId}/edit`;
+}
+
+export function enrichPath(bookId: number): string {
+  return `/books/${bookId}/enrich`;
+}
+
+/** Page à part, avec sa propre politique de sécurité : on y va par un vrai lien, pas par l'historique de l'application. */
+export function readPath(bookId: number): string {
+  return `/books/${bookId}/read`;
+}
+
+/** Livre désigné par l'adresse du lecteur. */
+export function parseReadPath(pathname: string): number | null {
+  return parseId(/^\/books\/(\d+)\/read\/?$/.exec(pathname)?.[1]);
+}
+
+export function pageTitle(route: Route): string {
+  switch (route.kind) {
+    case 'shelves':
+      return t('page.shelves');
+    case 'trash':
+      return t('page.trash');
+    case 'settings':
+      return t('page.settings');
+    case 'book':
+      return t('page.book');
+    case 'edit':
+      return t('page.edit');
+    case 'enrich':
+      return t('page.enrich');
+    case 'library':
+      return t('page.library');
+  }
+}

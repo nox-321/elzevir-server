@@ -1,0 +1,21 @@
+services:
+  elzevir:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      PORT: 3000
+    volumes:
+      # Volume NOMMÉ : Docker l'initialise avec les droits de l'image (node, uid 1000).
+      # Un bind mount ./data:/data appartiendrait à root → SQLite échoue en EACCES
+      # (« mkdir '/data/tmp': permission denied »), sauf `sudo chown -R 1000:1000 ./data`.
+      - elzevir-data:/data
+    restart: unless-stopped
+    # Le serveur ferme proprement SQLite sur SIGTERM (WAL) : on lui laisse le temps.
+    stop_grace_period: 20s
+
+volumes:
+  elzevir-data:

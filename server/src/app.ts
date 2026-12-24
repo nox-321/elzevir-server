@@ -1,0 +1,212 @@
+import path from 'node:path';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
+import { AttemptLimiter } from './auth/bruteforce.js';
+import { requireAdmin, type SessionService } from './auth/session.js';
+import type { Config } from './config.js';
+import { EnrichService } from './enrich/service.js';
+import type { EpubContext } from './epub/types.js';
+import { errorLanguage } from './i18n/request.js';
+import { msg } from './i18n/text.js';
+import { HttpError } from './lib/errors.js';
+import { clearOpdsRequests, listOpdsRequests } from './opds/request-log.js';
+import { createReaderPage } from './reader-page.js';
+import type { BackupsRepo } from './repos/backups.js';
+import type { BooksRepo } from './repos/books.js';
+import type { InventoriesRepo } from './repos/inventories.js';
+import type { ProgressRepo } from './repos/progress.js';
+import type { ShelvesRepo } from './repos/shelves.js';
+import type { UsersRepo } from './repos/users.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createBackupsRouter } from './routes/backups.js';
+import { MAX_UPLOAD_BYTES, createBooksRouter } from './routes/books.js';
+import { createDeviceBooksRouter } from './routes/device-books.js';
+import { createEnrichRouter } from './routes/enrich.js';
+import { createInventoriesRouter, createInventoryRouter } from './routes/inventories.js';
+import { createKosyncRouter } from './routes/kosync.js';
+import { createOpdsRouter } from './routes/opds.js';
+import { createReadingRouter } from './routes/reading.js';
+import { createShelvesRouter } from './routes/shelves.js';
+import { createTrashRouter } from './routes/trash.js';
+import { createUsersRouter } from './routes/users.js';
+
+export interface AppDeps {
+  config: Config;
+  users: UsersRepo;
+  books: BooksRepo;
+  shelves: ShelvesRepo;
+  sessions: SessionService;
+  limiter: AttemptLimiter;
+  progress: ProgressRepo;
+  backups: BackupsRepo;
+  inventories: InventoriesRepo;
+  /** Anti-bruteforce propre à kosync, distinct de `limiter` (web et OPDS). */
+  kosyncLimiter: AttemptLimiter;
+  /** Enrichissement des fiches ; à défaut, service construit depuis `config`, avec le `fetch` de Node. */
+  enrich?: EnrichService;
+  /** Limite, par utilisateur, des demandes qui sortent vers Open Library et Google Books. */
+  enrichLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des envois de sauvegardes de la liseuse. */
+  backupLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des envois d'inventaires de la liseuse. */
+  inventoryLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des livres envoyés par la liseuse. */
+  deviceBooksLimiter?: AttemptLimiter;
+}
+
+/** Recherches et couvertures (aperçu, enregistrement) par quart d'heure et par utilisateur. */
+const MAX_ENRICH_CALLS = 60;
+
+/** Envois de sauvegardes par quart d'heure et par utilisateur. */
+const MAX_BACKUP_UPLOADS = 30;
+
+/** Envois d'inventaires par quart d'heure et par utilisateur : un par synchronisation. */
+const MAX_INVENTORY_UPLOADS = 60;
+
+/** Livres envoyés par la liseuse par quart d'heure et par utilisateur. */
+const MAX_DEVICE_BOOKS = 300;
+
+const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  next();
+}
+
+/** Ramène toute erreur à une `HttpError` ; une erreur imprévue est journalisée. */
+function toHttpError(error: unknown): HttpError {
+  if (error instanceof HttpError) return error;
+  if (error instanceof multer.MulterError) {
+    return error.code === 'LIMIT_FILE_SIZE'
+      ? new HttpError(413, msg('upload.tooLarge', { max: MAX_UPLOAD_BYTES / (1024 * 1024) }))
+      : new HttpError(400, 'upload.invalid');
+  }
+  const { type } = error as { type?: string };
+  if (type === 'entity.parse.failed') return new HttpError(400, 'request.invalidJson');
+  if (type === 'entity.too.large') return new HttpError(413, 'request.bodyTooLarge');
+  console.error(error);
+  return new HttpError(500, 'request.internalError');
+}
+
+/** Construit l'application et applique à la base le mode de bibliothèque de `config`. */
+export function createApp(deps: AppDeps): Express {
+  const { config, users, books, shelves, progress, inventories, sessions, limiter, kosyncLimiter } = deps;
+  const epub: EpubContext = { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books };
+  books.setLibraryMode(config.libraryMode);
+  const purgeDeps = { books, booksDir: config.booksDir, coversDir: config.coversDir };
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+  app.use(securityHeaders);
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ state: 'OK' });
+  });
+
+  app.use('/api', express.json({ limit: '100kb' }));
+  app.use('/api/auth', createAuthRouter({ users, sessions, limiter, libraryMode: config.libraryMode }));
+  app.use('/api', sessions.requireSession());
+  app.use('/api/books', createBooksRouter({ books, shelves, progress, inventories, epub }));
+  app.use('/api/books', createReadingRouter({ books, progress, booksDir: config.booksDir }));
+  app.use(
+    '/api/books',
+    createEnrichRouter({
+      books,
+      epub,
+      enrich: deps.enrich ?? new EnrichService({ config, books }),
+      limiter: deps.enrichLimiter ?? new AttemptLimiter(MAX_ENRICH_CALLS),
+    }),
+  );
+  app.get('/api/series', (req, res) => {
+    if (!req.user) throw new HttpError(401, 'auth.required');
+    res.json(books.listSeries(req.user.id));
+  });
+  app.use('/api/shelves', createShelvesRouter({ shelves }));
+  app.use('/api/trash', createTrashRouter({ books, purgeDeps, retentionDays: config.trashRetentionDays }));
+  app.get('/api/backups', (req, res) => {
+    if (!req.user) throw new HttpError(401, 'auth.required');
+    res.json(deps.backups.listWithFiles(req.user.id));
+  });
+  app.use('/api/inventories', createInventoriesRouter({ inventories }));
+  app.use(
+    '/api/users',
+    requireAdmin,
+    createUsersRouter({ users, progress, booksDir: config.booksDir, coversDir: config.coversDir }),
+  );
+  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires et envois de livres : sert à diagnostiquer un client (KOReader) à distance.
+  app.get('/api/admin/opds-log', requireAdmin, (req, res) => {
+    const raw = req.query['limit'];
+    const limit = typeof raw === 'string' ? Number(raw) : 100;
+    res.json({ entries: listOpdsRequests(limit) });
+  });
+  app.delete('/api/admin/opds-log', requireAdmin, (_req, res) => {
+    clearOpdsRequests();
+    res.status(204).end();
+  });
+  app.use('/api', (_req, _res) => {
+    throw new HttpError(404, 'request.routeNotFound');
+  });
+
+  app.use('/opds', createOpdsRouter({ config, users, books, limiter }));
+  app.use(
+    '/device/backups',
+    createBackupsRouter({
+      config,
+      users,
+      backups: deps.backups,
+      limiter,
+      uploadLimiter: deps.backupLimiter ?? new AttemptLimiter(MAX_BACKUP_UPLOADS),
+    }),
+  );
+  app.use(
+    '/device/inventory',
+    createInventoryRouter({
+      config,
+      users,
+      inventories,
+      limiter,
+      uploadLimiter: deps.inventoryLimiter ?? new AttemptLimiter(MAX_INVENTORY_UPLOADS),
+    }),
+  );
+  app.use(
+    '/device/books',
+    createDeviceBooksRouter({
+      config,
+      users,
+      epub,
+      progress,
+      limiter,
+      uploadLimiter: deps.deviceBooksLimiter ?? new AttemptLimiter(MAX_DEVICE_BOOKS),
+    }),
+  );
+  app.use(createKosyncRouter({ config, users, progress, limiter: kosyncLimiter }));
+
+  const webDir = config.webDir;
+  if (webDir) {
+    app.get('/books/:id/read', createReaderPage(webDir));
+    app.use(express.static(webDir));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET') {
+        next();
+        return;
+      }
+      res.sendFile(path.join(webDir, 'index.html'), (error) => {
+        if (error) next(error);
+      });
+    });
+  }
+
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const { status, text, details } = toHttpError(error);
+    const { retryAfter, ...body } = details;
+    if (typeof retryAfter === 'number') res.setHeader('Retry-After', String(retryAfter));
+    res.status(status).json({ error: text(errorLanguage(req, config.defaultLanguage)), ...body });
+  });
+
+  return app;
+}

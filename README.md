@@ -1,0 +1,63 @@
+# Elzevir
+
+A self-hosted EPUB library for e-readers running [KOReader](https://koreader.rocks). Manage your books in the browser, send them to the e-reader over Wi-Fi, and keep your reading progress in sync: no cable, no proprietary cloud.
+
+![The library, in grid view](docs/screenshots/library.png)
+
+## Features
+
+- **Library**: covers, series, shelves, reading states, search and filters, trash. On desktop and mobile, light or dark.
+- **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself.
+- **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
+- **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there.
+- **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
+- **Web reader**: table of contents, text size, paginated or scrolled.
+- **Several accounts**: separate libraries with book-by-book sharing, or one common library.
+- **English and French**, and [open to other languages](docs/TRANSLATING.md).
+
+EPUB only. DRM-protected books do not open in the web reader.
+
+| Book details | Web reader |
+|---|---|
+| ![Details of a book, with its progress and the e-readers it is on](docs/screenshots/book.png) | ![The web reader, in the dark theme](docs/screenshots/reader.png) |
+
+| Your e-readers, in the settings | On a phone |
+|---|---|
+| ![An e-reader's contents and settings backups](docs/screenshots/settings.png) | <img src="docs/screenshots/mobile.png" alt="The library on a phone, in the dark theme" width="240"> |
+
+## Quick start
+
+With Docker:
+
+```bash
+git clone https://github.com/nox-321/elzevir-server.git
+cd elzevir-server
+cp .env.example .env    # set ADMIN_PASSWORD (12 characters minimum)
+docker compose up -d
+```
+
+Open `http://localhost:3000` and log in as `admin`. The catalog and e-reader messages are in French by default: set `DEFAULT_LANGUAGE=en` in `.env` for English.
+
+To connect an e-reader, put an HTTPS reverse proxy in front of the server: the OPDS catalog refuses plain HTTP. [Installing the server](docs/INSTALL.md) covers it step by step, with backups and updates.
+
+## On the e-reader: use the companion plugin
+
+**[elzevir-companion](https://github.com/nox-321/elzevir-companion) is strongly recommended.** This KOReader plugin sets up the catalog and progress sync in one step, and adds:
+
+- **Sync now**, to download the flagged books;
+- the list of books on each e-reader, shown in the web library;
+- sending books from the e-reader to the library;
+- backup and restore of the KOReader settings.
+
+Without it, KOReader's built-in OPDS and "Progress sync" plugins still work: the web app explains how to set them up, under Settings.
+
+## Documentation
+
+- [Installation](docs/INSTALL.md): Docker Compose, HTTPS, first login, backups, updates.
+- [Guide](docs/GUIDE.md): all features and limitations, configuration, accounts, sharing, development.
+- [Deployment](docs/DEPLOY.md) (French): Dokploy, accounts, library modes, known pitfalls.
+- [Companion API](docs/COMPANION.md): what the server provides to the plugin.
+
+## License
+
+[AGPL-3.0-only](LICENSE). The bundled `foliate-js` reading engine keeps its own MIT license ([provenance](web/vendor/foliate-js/PROVENANCE.md)).

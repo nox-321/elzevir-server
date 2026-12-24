@@ -1,0 +1,281 @@
+import { randomUUID } from 'node:crypto';
+import { Router, type Request, type RequestHandler } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { editBook, type BookPatch } from '../epub/edit.js';
+import { ingestEpub } from '../epub/ingest.js';
+import { normalizeIsbn, normalizeLanguage, splitAuthorName } from '../epub/normalize.js';
+import type { EpubContext } from '../epub/types.js';
+import { issueKey } from '../i18n/text.js';
+import { HttpError } from '../lib/errors.js';
+import { parseWith } from '../lib/validate.js';
+import { BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
+import type { InventoriesRepo } from '../repos/inventories.js';
+import type { BookProgress, ProgressRepo } from '../repos/progress.js';
+import type { BookShelfRef, ShelvesRepo } from '../repos/shelves.js';
+
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+/** Réception d'un EPUB (champ `file`), rangé dans `tmpDir`. */
+export function createEpubUpload(tmpDir: string): RequestHandler {
+  return multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, callback) => callback(null, tmpDir),
+      filename: (_req, _file, callback) => callback(null, randomUUID()),
+    }),
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    fileFilter: (_req, file, callback) => {
+      if (/\.epub$/i.test(file.originalname)) callback(null, true);
+      else callback(new HttpError(415, 'upload.epubOnly'));
+    },
+  }).single('file');
+}
+
+/** Représentation publique d'un livre : ni `user_id`, ni `book_id`, ni chemin de fichier. */
+export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Record<string, unknown> {
+  return {
+    id: book.id,
+    title: book.title,
+    sort_title: book.sort_title,
+    authors: book.authors,
+    series: book.series,
+    series_index: book.series_index,
+    language: book.language,
+    isbn: book.isbn,
+    publisher: book.publisher,
+    published_date: book.published_date,
+    description: book.description,
+    file_hash_md5: book.file_hash_md5,
+    file_size: book.file_size,
+    has_cover: book.cover_path !== null,
+    status: book.status,
+    status_source: book.status_source,
+    sync_enabled: book.sync_enabled,
+    sent_at: book.sent_at,
+    deleted_at: book.deleted_at,
+    held: book.held,
+    shared: book.held && book.shared,
+    shared_elsewhere: book.shared_elsewhere,
+    can_edit: book.can_edit,
+    can_share: book.can_share,
+    can_delete: book.can_delete,
+    added_at: book.added_at,
+    updated_at: book.updated_at,
+    ...(bookShelves !== undefined ? { shelves: bookShelves } : {}),
+  };
+}
+
+/** Dernière progression connue ; `updated_at` est un epoch en secondes. */
+function toPublicProgress(found: BookProgress | undefined): BookProgress | null {
+  return found ? { percentage: found.percentage, device: found.device, updated_at: found.updated_at } : null;
+}
+
+export function userId(req: Request): number {
+  if (!req.user) throw new HttpError(401, 'auth.required');
+  return req.user.id;
+}
+
+export function bookId(req: Request): number {
+  const id = Number(req.params['id']);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, 'book.notFound');
+  return id;
+}
+
+const nullableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((value) => (value === null || value === '' ? null : value));
+
+const listSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  perPage: z.coerce.number().int().min(1).max(100).default(24),
+  status: z.enum(BOOK_STATUSES).optional(),
+  series: z.string().max(200).optional(),
+  shelf_id: z.coerce.number().int().min(1).optional(),
+  q: z.string().max(200).optional(),
+  share: z.enum(SHARE_FILTERS).optional(),
+  device: z.enum(DEVICE_FILTERS).optional(),
+});
+
+const patchSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(500),
+    authors: z
+      .array(z.strictObject({ name: z.string().trim().min(1).max(200), file_as: z.string().trim().max(200).optional() }))
+      .max(30),
+    series: nullableText(200),
+    series_index: z.number().min(0).max(100_000).nullable(),
+    language: nullableText(35).refine((value) => value === null || normalizeLanguage(value) !== null, {
+      message: issueKey('validation.language'),
+    }),
+    isbn: nullableText(40).refine((value) => value === null || normalizeIsbn(value) !== null, {
+      message: issueKey('validation.isbn'),
+    }),
+    publisher: nullableText(200),
+    published_date: nullableText(40).refine(
+      (value) => value === null || /^\d{4}(-\d{2}(-\d{2}([T ][\d:.+\-Zz]+)?)?)?$/.test(value),
+      { message: issueKey('validation.date') },
+    ),
+    description: nullableText(20_000),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
+
+const statusSchema = z.object({ status: z.enum(BOOK_STATUSES) });
+
+const syncSchema = z.object({ enabled: z.boolean() });
+
+const shareSchema = z.strictObject({ shared: z.boolean() });
+
+function toPatch(input: z.infer<typeof patchSchema>): BookPatch {
+  const patch: BookPatch = {};
+  if (input.title !== undefined) patch.title = input.title;
+  if (input.authors !== undefined) {
+    patch.authors = input.authors.map((author) => {
+      const derived = splitAuthorName(author.name);
+      return { name: author.name, file_as: author.file_as && author.file_as.length > 0 ? author.file_as : derived.file_as };
+    });
+  }
+  if (input.series !== undefined) patch.series = input.series;
+  if (input.series_index !== undefined) patch.series_index = input.series_index;
+  if (input.language !== undefined) patch.language = input.language === null ? null : normalizeLanguage(input.language);
+  if (input.isbn !== undefined) patch.isbn = input.isbn === null ? null : normalizeIsbn(input.isbn);
+  if (input.publisher !== undefined) patch.publisher = input.publisher;
+  if (input.published_date !== undefined) patch.published_date = input.published_date;
+  if (input.description !== undefined) patch.description = input.description;
+  return patch;
+}
+
+export interface BooksRouterDeps {
+  books: BooksRepo;
+  shelves: ShelvesRepo;
+  progress: ProgressRepo;
+  inventories: InventoriesRepo;
+  epub: EpubContext;
+}
+
+export function createBooksRouter({ books, shelves, progress, inventories, epub }: BooksRouterDeps): Router {
+  const router = Router();
+
+  const upload = createEpubUpload(epub.tmpDir);
+
+  router.get('/', (req, res) => {
+    const owner = userId(req);
+    const query = Object.fromEntries(Object.entries(req.query).filter(([, value]) => value !== ''));
+    const filters = parseWith(listSchema, query);
+    const page = books.list(owner, {
+      page: filters.page,
+      perPage: filters.perPage,
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.series ? { series: filters.series } : {}),
+      ...(filters.shelf_id !== undefined ? { shelfId: filters.shelf_id } : {}),
+      ...(filters.q ? { q: filters.q } : {}),
+      ...(filters.share ? { share: filters.share } : {}),
+      ...(filters.device ? { device: filters.device } : {}),
+    });
+    const ids = page.items.map((book) => book.id);
+    const shelvesMap = shelves.mapShelvesByBookIds(owner, ids);
+    const progressMap = progress.mapByBookIds(owner, ids);
+    const devicesMap = inventories.mapByBookIds(owner, ids);
+    res.json({
+      items: page.items.map((book) => ({
+        ...toPublicBook(book, shelvesMap.get(book.id) ?? []),
+        progress: toPublicProgress(progressMap.get(book.id)),
+        on_device: devicesMap.has(book.id),
+      })),
+      total: page.total,
+      page: page.page,
+      perPage: page.perPage,
+      has_inventory: inventories.hasAny(owner),
+    });
+  });
+
+  router.post('/', upload, async (req, res) => {
+    const file = req.file;
+    if (!file) throw new HttpError(400, 'upload.missing');
+    const owner = userId(req);
+    const created = await ingestEpub(epub, { ownerId: owner, uploadPath: file.path, originalName: file.originalname });
+    // La liseuse a pu envoyer une progression pour ce fichier avant qu'il soit ajouté.
+    progress.alignStatuses(owner, [created.id]);
+    res.status(201).json(toPublicBook(books.findById(owner, created.id) ?? created, []));
+  });
+
+  router.get('/:id', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const book = books.findById(owner, id);
+    if (!book) throw new HttpError(404, 'book.notFound');
+    const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
+    res.json({
+      ...toPublicBook(book, bookShelves),
+      hashes: books.listHashes(owner, id),
+      progress: toPublicProgress(progress.latestForBook(owner, id)),
+      devices: inventories.mapByBookIds(owner, [id]).get(id) ?? [],
+    });
+  });
+
+  router.patch('/:id', async (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const patch = toPatch(parseWith(patchSchema, req.body));
+    const updated = await editBook(epub, owner, id, patch);
+    const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
+    res.json(toPublicBook(updated, bookShelves));
+  });
+
+  router.delete('/:id', (req, res) => {
+    books.softDelete(userId(req), bookId(req));
+    res.status(204).end();
+  });
+
+  router.post('/:id/restore', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const restored = books.restore(owner, id);
+    if (!restored) throw new HttpError(404, 'book.notFoundInTrash');
+    const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
+    res.json(toPublicBook(restored, bookShelves));
+  });
+
+  router.patch('/:id/status', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const { status } = parseWith(statusSchema, req.body);
+    const updated = books.setStatus(owner, id, status);
+    if (!updated) throw new HttpError(404, 'book.notFound');
+    const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
+    res.json(toPublicBook(updated, bookShelves));
+  });
+
+  router.patch('/:id/sync', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const { enabled } = parseWith(syncSchema, req.body);
+    if (!books.setSyncEnabled(owner, id, enabled)) throw new HttpError(404, 'book.notFound');
+    const updated = books.findById(owner, id);
+    if (!updated) throw new HttpError(404, 'book.notFound');
+    const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
+    res.json(toPublicBook(updated, bookShelves));
+  });
+
+  router.patch('/:id/share', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    const { shared } = parseWith(shareSchema, req.body);
+    const updated = books.setShared(owner, id, shared);
+    res.json(toPublicBook(updated, shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? []));
+  });
+
+  router.get('/:id/cover', (req, res, next) => {
+    const book = books.findById(userId(req), bookId(req));
+    if (!book?.cover_path) throw new HttpError(404, 'book.coverNotFound');
+    res.sendFile(book.cover_path, { root: epub.coversDir, headers: { 'Cache-Control': 'private, max-age=3600' } }, (error) => {
+      if (error) next(error);
+    });
+  });
+
+  return router;
+}

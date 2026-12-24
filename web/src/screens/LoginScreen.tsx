@@ -1,0 +1,87 @@
+import { useState, type FormEvent } from 'react';
+import { api, formatError, type UserSession } from '../api';
+import { useTranslate } from '../i18n/useTranslate';
+
+interface LoginScreenProps {
+  onSuccess: (user: UserSession) => void;
+}
+
+export function LoginScreen({ onSuccess }: LoginScreenProps) {
+  const t = useTranslate();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmedUser = username.trim();
+    if (!trimmedUser || !password) {
+      setError(t('login.missing'));
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const user = await api.login(trimmedUser, password);
+      onSuccess(user);
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-box" aria-labelledby="login-title">
+        <div className="login-heading">
+          <h1 id="login-title" className="login-title">
+            Elzevir
+          </h1>
+          <p className="login-subtitle">{t('login.subtitle')}</p>
+        </div>
+
+        <form className="login-form" onSubmit={handleSubmit} noValidate>
+          <label className="field">
+            <span>{t('login.username')}</span>
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              autoFocus
+              required
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              disabled={submitting}
+            />
+          </label>
+
+          <label className="field">
+            <span>{t('login.password')}</span>
+            <input
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={submitting}
+            />
+          </label>
+
+          <button type="submit" className="btn btn-primary login-submit" disabled={submitting}>
+            {t(submitting ? 'login.submitting' : 'login.submit')}
+          </button>
+
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      </section>
+    </main>
+  );
+}

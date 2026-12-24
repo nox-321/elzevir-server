@@ -1,0 +1,990 @@
+import type { Db } from '../db.js';
+import { HttpError } from '../lib/errors.js';
+import type { CoverExtension } from '../epub/cover.js';
+import type { Author } from '../epub/types.js';
+import { CONCERNED, KNOWN_HASH, LIBRARY, NOW_MS, ON_DEVICE, VISIBLE_ENTRY, type LibraryMode } from './library.js';
+import { findRemoval, liftRemovals, liftRestored, rememberFile, rememberRemovals, rememberRights, type ReceivedFile } from './removals.js';
+
+export const BOOK_STATUSES = ['to_read', 'reading', 'read', 'archived'] as const;
+export type BookStatus = (typeof BOOK_STATUSES)[number];
+
+/** Livres reçus d'un autre compte, ou que l'on partage. */
+export const SHARE_FILTERS = ['received', 'given'] as const;
+export type ShareFilter = (typeof SHARE_FILTERS)[number];
+
+const SHARE_CONDITIONS: Record<ShareFilter, string> = {
+  received: 'b.held = 0',
+  given: 'b.held = 1 AND b.shared = 1',
+};
+
+/** Livres présents dans le dernier inventaire d'une liseuse, ou d'aucune. */
+export const DEVICE_FILTERS = ['present', 'absent'] as const;
+export type DeviceFilter = (typeof DEVICE_FILTERS)[number];
+
+/** Livre vu par un compte (cf. `LIBRARY`). */
+export interface BookRow {
+  /** Identifiant de l'entrée de bibliothèque : le seul que l'on montre. */
+  id: number;
+  user_id: number;
+  /** Livre commun à tous les comptes, à ne jamais montrer. */
+  book_id: number;
+  title: string;
+  sort_title: string;
+  authors_json: string;
+  series: string | null;
+  series_index: number | null;
+  language: string | null;
+  isbn: string | null;
+  publisher: string | null;
+  published_date: string | null;
+  description: string | null;
+  file_path: string;
+  file_hash_md5: string;
+  file_size: number;
+  cover_path: string | null;
+  status: BookStatus;
+  status_source: 'manual' | 'kosync';
+  sync_enabled: number;
+  /** Dernier envoi complet à la liseuse, `null` si le livre n'a jamais été envoyé. */
+  sent_at: string | null;
+  /** `null` tant que le livre est visible. */
+  deleted_at: string | null;
+  /** Mise à la corbeille par ce compte (en mode commun, par quiconque), même si le livre reste visible. */
+  trashed_at: string | null;
+  added_at: string;
+  updated_at: string;
+  /** Détenu par ce compte, hors corbeille ; sinon il ne fait que le voir. */
+  held: number;
+  /** Partagé par ce compte. */
+  shared: number;
+  /** Visible aussi grâce à un autre compte. */
+  shared_elsewhere: number;
+  can_edit: number;
+  can_share: number;
+  can_delete: number;
+}
+
+const FLAGS = ['sync_enabled', 'held', 'shared', 'shared_elsewhere', 'can_edit', 'can_share', 'can_delete'] as const;
+type Flag = (typeof FLAGS)[number];
+
+export interface BookRecord extends Omit<BookRow, 'authors_json' | Flag>, Record<Flag, boolean> {
+  authors: Author[];
+}
+
+/** Champs éditables d'une fiche (les colonnes liées au fichier sont gérées à part). */
+export interface BookFields {
+  title: string;
+  sort_title: string;
+  authors: Author[];
+  series: string | null;
+  series_index: number | null;
+  language: string | null;
+  isbn: string | null;
+  publisher: string | null;
+  published_date: string | null;
+  description: string | null;
+}
+
+export interface NewBook extends BookFields {
+  file_path: string;
+  file_hash_md5: string;
+  /** Hash partiel KOReader ; absent, il est calculé par le rattrapage au prochain démarrage. */
+  partial_md5?: string | null;
+  file_size: number;
+  /** Fichier reçu, avant réécriture. */
+  received?: ReceivedFile;
+  cover?: NewCover | null;
+}
+
+/** Couverture à enregistrer : `commitFile` met le fichier en place sous le nom donné, juste avant le COMMIT. */
+export interface NewCover {
+  extension: CoverExtension;
+  commitFile: (fileName: string) => void;
+}
+
+/** Fichiers d'un livre effacé : plus rien ne les désigne, à l'appelant de les supprimer. */
+export interface BookFiles {
+  file_path: string;
+  cover_path: string | null;
+}
+
+export interface PurgedEntry {
+  title: string;
+  /** `null` si un autre compte détient encore le livre. */
+  files: BookFiles | null;
+}
+
+/** Hash courant sans hash partiel, à compléter depuis le fichier. */
+export interface MissingPartialHash {
+  book_id: number;
+  hash_md5: string;
+  file_path: string;
+}
+
+/** Durée de validité des réponses d'Open Library et de Google Books. */
+export const METADATA_CACHE_DAYS = 30;
+
+export interface CachedMetadata {
+  payload: string;
+  /** Date SQL, en UTC. */
+  fetched_at: string;
+  /** Moins de `METADATA_CACHE_DAYS` jours. */
+  fresh: boolean;
+}
+
+export interface ListFilters {
+  status?: BookStatus;
+  series?: string;
+  shelfId?: number;
+  q?: string;
+  onlySync?: boolean;
+  share?: ShareFilter;
+  device?: DeviceFilter;
+  page: number;
+  perPage: number;
+}
+
+export interface SeriesSummary {
+  series: string;
+  count: number;
+}
+
+export interface OpdsSeriesSummary {
+  series: string;
+  count: number;
+  updated_at: string;
+}
+
+export interface OpdsAuthorSummary {
+  file_as: string;
+  count: number;
+  updated_at: string;
+}
+
+export interface OpdsStats {
+  total: number;
+  byStatus: Record<BookStatus, number>;
+  latestUpdated: string | null;
+}
+
+export interface TrashBookRecord {
+  id: number;
+  title: string;
+  authors: Author[];
+  deleted_at: string;
+  purge_at: string;
+}
+
+export interface BookPage {
+  items: BookRecord[];
+  total: number;
+  page: number;
+  perPage: number;
+}
+
+/** Le compte détient déjà ce livre, corbeille comprise. */
+export class AlreadyInLibraryError extends HttpError {
+  constructor(entryId: number) {
+    super(409, 'book.alreadyInLibrary', { existing_book_id: entryId });
+  }
+}
+
+/** `restored` : sorti de la corbeille, à la demande de la liseuse. */
+export type AddedBook = BookRecord & { restored?: true };
+
+/** Issue d'un ajout : entrée du livre, ou raison du refus. */
+type Arrival = { refused?: undefined; id: number; restored?: true } | { refused: 'present'; id: number } | { refused: 'removed' };
+
+function parseAuthorsJson(authorsJson: string): Author[] {
+  try {
+    const parsed: unknown = JSON.parse(authorsJson);
+    if (Array.isArray(parsed)) return parsed as Author[];
+  } catch {
+    // JSON mal formé ignoré
+  }
+  return [];
+}
+
+export function toBookRecord(row: BookRow): BookRecord {
+  const { authors_json: authorsJson, ...rest } = row;
+  const flags = Object.fromEntries(FLAGS.map((flag) => [flag, row[flag] === 1])) as Record<Flag, boolean>;
+  return { ...rest, ...flags, authors: parseAuthorsJson(authorsJson) };
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/**
+ * Accès aux livres. Les méthodes exigent `ownerId`, le compte qui demande, et ne lisent que sa bibliothèque (`LIBRARY`) :
+ * le cloisonnement est appliqué ici, jamais dans l'interface. Seules la purge par rétention et le rattrapage des hashs
+ * couvrent tous les comptes. `id` désigne toujours l'entrée de bibliothèque.
+ */
+export class BooksRepo {
+  constructor(private readonly db: Db) {}
+
+  /** Applique `LIBRARY_MODE`. Seul change ce que chacun voit ; les comptes reçoivent les entrées qui leur manquent. */
+  setLibraryMode(mode: LibraryMode): void {
+    this.db.prepare('UPDATE library_mode SET mode = ? WHERE mode != ?').run(mode, mode);
+  }
+
+  findById(
+    ownerId: number,
+    id: number,
+    options: { includeDeleted?: boolean; onlySync?: boolean } = {},
+  ): BookRecord | undefined {
+    const deletedClause = options.includeDeleted ? '' : 'AND deleted_at IS NULL';
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const row = this.db
+      .prepare<[number, number], BookRow>(
+        `SELECT * FROM ${LIBRARY} WHERE id = ? AND user_id = ? ${deletedClause} ${syncClause}`,
+      )
+      .get(id, ownerId);
+    return row ? toBookRecord(row) : undefined;
+  }
+
+  /** Livre visible dont ce compte peut modifier la fiche, le fichier et la couverture ; `404` ou `403` sinon. */
+  requireEditable(ownerId: number, id: number): BookRecord {
+    const book = this.findById(ownerId, id);
+    if (!book) throw new HttpError(404, 'book.notFound');
+    if (!book.can_edit) throw new HttpError(403, 'book.readOnly');
+    return book;
+  }
+
+  /** Livre de cet utilisateur dont un hash (courant ou alias) correspond. */
+  findByHash(ownerId: number, hashMd5: string): BookRecord | undefined {
+    const row = this.db
+      .prepare<[string, number], BookRow>(
+        `SELECT b.* FROM ${LIBRARY} b
+           JOIN document_hashes h ON h.book_id = b.book_id
+          WHERE h.hash_md5 = ? AND b.user_id = ?`,
+      )
+      .get(hashMd5, ownerId);
+    return row ? toBookRecord(row) : undefined;
+  }
+
+  list(ownerId: number, filters: ListFilters): BookPage {
+    const fromClause =
+      filters.shelfId !== undefined
+        ? `FROM ${LIBRARY} b JOIN shelf_books sb ON sb.book_id = b.book_id JOIN shelves s ON s.id = sb.shelf_id`
+        : `FROM ${LIBRARY} b`;
+    const conditions = ['b.user_id = ?', 'b.deleted_at IS NULL'];
+    const params: Array<string | number> = [ownerId];
+    if (filters.shelfId !== undefined) {
+      conditions.push('sb.shelf_id = ?', 's.user_id = ?');
+      params.push(filters.shelfId, ownerId);
+    }
+    if (filters.status) {
+      conditions.push('b.status = ?');
+      params.push(filters.status);
+    }
+    if (filters.series) {
+      conditions.push('b.series = ?');
+      params.push(filters.series);
+    }
+    if (filters.q) {
+      const pattern = `%${escapeLike(filters.q)}%`;
+      conditions.push("(b.title LIKE ? ESCAPE '\\' OR b.authors_json LIKE ? ESCAPE '\\')");
+      params.push(pattern, pattern);
+    }
+    if (filters.onlySync) {
+      conditions.push('b.sync_enabled = 1');
+    }
+    if (filters.share) conditions.push(SHARE_CONDITIONS[filters.share]);
+    if (filters.device) conditions.push(filters.device === 'present' ? ON_DEVICE : `NOT ${ON_DEVICE}`);
+    const where = conditions.join(' AND ');
+    const orderBy = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : 'b.added_at DESC, b.id DESC';
+    const totalRow = this.db
+      .prepare<Array<string | number>, { total: number }>(`SELECT COUNT(*) AS total ${fromClause} WHERE ${where}`)
+      .get(...params);
+    const rows = this.db
+      .prepare<Array<string | number>, BookRow>(
+        `SELECT b.* ${fromClause} WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      )
+      .all(...params, filters.perPage, (filters.page - 1) * filters.perPage);
+    return { items: rows.map(toBookRecord), total: totalRow?.total ?? 0, page: filters.page, perPage: filters.perPage };
+  }
+
+  /** Séries distinctes de l'utilisateur (hors corbeille), triées par ordre alphabétique. */
+  listSeries(ownerId: number): SeriesSummary[] {
+    return this.db
+      .prepare<[number], SeriesSummary>(
+        `SELECT series, COUNT(*) AS count
+           FROM ${LIBRARY}
+          WHERE user_id = ? AND deleted_at IS NULL AND series IS NOT NULL AND TRIM(series) != ''
+          GROUP BY series
+          ORDER BY series COLLATE NOCASE ASC, series ASC`,
+      )
+      .all(ownerId);
+  }
+
+  /** Empreinte O(1) qui change à toute écriture en base (locale ou externe), pour invalider un cache mémoire. */
+  mutationStamp(): string {
+    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    const row = this.db.prepare<[], { changes: number }>('SELECT total_changes() AS changes').get();
+    return `${dataVersion}:${row?.changes ?? 0}`;
+  }
+
+  /** Compteurs OPDS de l'utilisateur (hors corbeille) pour la racine du catalogue. */
+  opdsStats(ownerId: number, options: { onlySync?: boolean } = {}): OpdsStats {
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const byStatus: Record<BookStatus, number> = { to_read: 0, reading: 0, read: 0, archived: 0 };
+    const rows = this.db
+      .prepare<[number], { status: BookStatus; count: number; max_updated: string }>(
+        `SELECT status, COUNT(*) AS count, MAX(updated_at) AS max_updated
+           FROM ${LIBRARY}
+          WHERE user_id = ? AND deleted_at IS NULL ${syncClause}
+          GROUP BY status`,
+      )
+      .all(ownerId);
+    let total = 0;
+    let latestUpdated: string | null = null;
+    for (const row of rows) {
+      byStatus[row.status] = row.count;
+      total += row.count;
+      if (latestUpdated === null || row.max_updated > latestUpdated) latestUpdated = row.max_updated;
+    }
+    return { total, byStatus, latestUpdated };
+  }
+
+  /** Séries distinctes de l'utilisateur (hors corbeille) avec date de dernière mise à jour, pour OPDS. */
+  listOpdsSeries(ownerId: number, options: { onlySync?: boolean } = {}): OpdsSeriesSummary[] {
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    return this.db
+      .prepare<[number], OpdsSeriesSummary>(
+        `SELECT series, COUNT(*) AS count, MAX(updated_at) AS updated_at
+           FROM ${LIBRARY}
+          WHERE user_id = ? AND deleted_at IS NULL ${syncClause} AND series IS NOT NULL AND TRIM(series) != ''
+          GROUP BY series
+          ORDER BY series COLLATE NOCASE ASC, series ASC`,
+      )
+      .all(ownerId);
+  }
+
+  /** Livres d'une série de l'utilisateur (hors corbeille), triés par `series_index` puis titre. */
+  listBySeries(
+    ownerId: number,
+    series: string,
+    page: number,
+    perPage: number,
+    options: { onlySync?: boolean } = {},
+  ): BookPage {
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const totalRow = this.db
+      .prepare<[number, string], { total: number }>(
+        `SELECT COUNT(*) AS total FROM ${LIBRARY} WHERE user_id = ? AND deleted_at IS NULL ${syncClause} AND series = ?`,
+      )
+      .get(ownerId, series);
+    const rows = this.db
+      .prepare<[number, string, number, number], BookRow>(
+        `SELECT * FROM ${LIBRARY}
+          WHERE user_id = ? AND deleted_at IS NULL ${syncClause} AND series = ?
+          ORDER BY (series_index IS NULL) ASC, series_index ASC, sort_title COLLATE NOCASE ASC, title COLLATE NOCASE ASC, id ASC
+          LIMIT ? OFFSET ?`,
+      )
+      .all(ownerId, series, perPage, (page - 1) * perPage);
+    return { items: rows.map(toBookRecord), total: totalRow?.total ?? 0, page, perPage };
+  }
+
+  /** Auteurs distincts (`file_as`) de l'utilisateur (hors corbeille), triés de façon déterministe. */
+  listOpdsAuthors(ownerId: number, options: { onlySync?: boolean } = {}): OpdsAuthorSummary[] {
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const rows = this.db
+      .prepare<[number], { id: number; authors_json: string; updated_at: string }>(
+        `SELECT id, authors_json, updated_at FROM ${LIBRARY} WHERE user_id = ? AND deleted_at IS NULL ${syncClause}`,
+      )
+      .all(ownerId);
+    const map = new Map<string, { bookIds: Set<number>; updated_at: string }>();
+    for (const row of rows) {
+      for (const author of parseAuthorsJson(row.authors_json)) {
+        const key = (author.file_as?.trim() || author.name?.trim() || '').trim();
+        if (!key) continue;
+        const current = map.get(key);
+        if (!current) {
+          map.set(key, { bookIds: new Set([row.id]), updated_at: row.updated_at });
+        } else {
+          current.bookIds.add(row.id);
+          if (row.updated_at > current.updated_at) current.updated_at = row.updated_at;
+        }
+      }
+    }
+    const result: OpdsAuthorSummary[] = [];
+    for (const [file_as, data] of map) {
+      result.push({ file_as, count: data.bookIds.size, updated_at: data.updated_at });
+    }
+    result.sort(
+      (a, b) =>
+        a.file_as.localeCompare(b.file_as, 'fr', { sensitivity: 'base' }) ||
+        (a.file_as < b.file_as ? -1 : a.file_as > b.file_as ? 1 : 0),
+    );
+    return result;
+  }
+
+  /** Livres d'un auteur (`file_as`) de l'utilisateur (hors corbeille), triés par `sort_title`. */
+  listByAuthor(
+    ownerId: number,
+    authorFileAs: string,
+    page: number,
+    perPage: number,
+    options: { onlySync?: boolean } = {},
+  ): BookPage {
+    const syncClause = options.onlySync ? 'AND b.sync_enabled = 1' : '';
+    const baseWhere = `FROM ${LIBRARY} b
+      WHERE b.user_id = ?
+        AND b.deleted_at IS NULL
+        ${syncClause}
+        AND json_valid(b.authors_json)
+        AND EXISTS (
+          SELECT 1 FROM json_each(b.authors_json) je
+           WHERE COALESCE(NULLIF(TRIM(json_extract(je.value, '$.file_as')), ''), TRIM(json_extract(je.value, '$.name'))) = ?
+        )`;
+    const totalRow = this.db
+      .prepare<[number, string], { total: number }>(`SELECT COUNT(*) AS total ${baseWhere}`)
+      .get(ownerId, authorFileAs);
+    const rows = this.db
+      .prepare<[number, string, number, number], BookRow>(
+        `SELECT b.* ${baseWhere}
+          ORDER BY b.sort_title COLLATE NOCASE ASC, b.title COLLATE NOCASE ASC, b.id ASC
+          LIMIT ? OFFSET ?`,
+      )
+      .all(ownerId, authorFileAs, perPage, (page - 1) * perPage);
+    return { items: rows.map(toBookRecord), total: totalRow?.total ?? 0, page, perPage };
+  }
+
+  /** Recherche OPDS sur titre, auteurs et série (hors corbeille), triée par `sort_title`. */
+  searchOpds(
+    ownerId: number,
+    query: string,
+    page: number,
+    perPage: number,
+    options: { onlySync?: boolean } = {},
+  ): BookPage {
+    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const pattern = `%${escapeLike(query)}%`;
+    const where = `user_id = ? AND deleted_at IS NULL ${syncClause} AND (
+      title LIKE ? ESCAPE '\\'
+      OR authors_json LIKE ? ESCAPE '\\'
+      OR COALESCE(series, '') LIKE ? ESCAPE '\\'
+    )`;
+    const totalRow = this.db
+      .prepare<[number, string, string, string], { total: number }>(`SELECT COUNT(*) AS total FROM ${LIBRARY} WHERE ${where}`)
+      .get(ownerId, pattern, pattern, pattern);
+    const rows = this.db
+      .prepare<[number, string, string, string, number, number], BookRow>(
+        `SELECT * FROM ${LIBRARY}
+          WHERE ${where}
+          ORDER BY sort_title COLLATE NOCASE ASC, title COLLATE NOCASE ASC, id ASC
+          LIMIT ? OFFSET ?`,
+      )
+      .all(ownerId, pattern, pattern, pattern, perPage, (page - 1) * perPage);
+    return { items: rows.map(toBookRecord), total: totalRow?.total ?? 0, page, perPage };
+  }
+
+  /** Corbeille de l'utilisateur, avec date de purge prévue. */
+  listTrash(ownerId: number, retentionDays: number): TrashBookRecord[] {
+    const rows = this.db
+      .prepare<[string, number], { id: number; title: string; authors_json: string; deleted_at: string; purge_at: string }>(
+        `SELECT id, title, authors_json, trashed_at AS deleted_at, datetime(trashed_at, ?) AS purge_at
+           FROM ${LIBRARY}
+          WHERE user_id = ? AND trashed_at IS NOT NULL
+          ORDER BY trashed_at DESC, id DESC`,
+      )
+      .all(`+${retentionDays} days`, ownerId);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      authors: parseAuthorsJson(row.authors_json),
+      deleted_at: row.deleted_at,
+      purge_at: row.purge_at,
+    }));
+  }
+
+  isInTrash(ownerId: number, id: number): boolean {
+    return this.findTrashed(id)?.user_id === ownerId;
+  }
+
+  /** Entrées (tous comptes) en corbeille depuis plus longtemps que le délai de rétention. */
+  listExpiredTrashIds(retentionDays: number): number[] {
+    const rows = this.db
+      .prepare<[string], { id: number }>(`SELECT id FROM ${LIBRARY} WHERE trashed_at < datetime('now', ?)`)
+      .all(`-${retentionDays} days`);
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Vide la corbeille d'un livre : le compte ne le détient plus, ou plus personne en mode commun. Le livre est effacé pour
+   * tous (hashs, étagères, progression du lecteur web et cache compris) quand il n'a plus de détenteur. Sinon, ce compte
+   * garde son entrée si un autre lui partage le livre ; elle part avec ses étagères et sa position dans le cas contraire.
+   * Sans `ownerId`, l'entrée peut être celle de n'importe quel compte : réservé à la purge par rétention.
+   */
+  purgeEntry(id: number, ownerId?: number): PurgedEntry | undefined {
+    const run = this.db.transaction((): PurgedEntry | undefined => {
+      const entry = this.findTrashed(id);
+      if (!entry || (ownerId !== undefined && entry.user_id !== ownerId)) return undefined;
+      const { user_id: userId, book_id: bookId, title } = entry;
+      rememberRights(this.db, userId, bookId);
+      this.db
+        .prepare(`UPDATE library_entries SET held_at = NULL, shared = 0, deleted_at = NULL WHERE book_id = ? AND ${CONCERNED}`)
+        .run(bookId, userId);
+      const [files] = this.db
+        .prepare<[number], BookFiles>(
+          `DELETE FROM books
+            WHERE id = ? AND NOT EXISTS (SELECT 1 FROM library_entries e WHERE e.book_id = books.id AND e.held_at IS NOT NULL)
+           RETURNING file_path, cover_path`,
+        )
+        .all(bookId);
+      if (!files && !this.findById(userId, id)) {
+        this.db.prepare('DELETE FROM library_entries WHERE id = ?').run(id);
+        this.db
+          .prepare('DELETE FROM shelf_books WHERE book_id = ? AND shelf_id IN (SELECT id FROM shelves WHERE user_id = ?)')
+          .run(bookId, userId);
+        this.db.prepare('DELETE FROM web_progress WHERE book_id = ? AND user_id = ?').run(bookId, userId);
+      }
+      return { title, files: files ?? null };
+    });
+    return run.immediate();
+  }
+
+  private findTrashed(id: number): Pick<BookRow, 'user_id' | 'book_id' | 'title' | 'trashed_at'> | undefined {
+    return this.db
+      .prepare<[number], Pick<BookRow, 'user_id' | 'book_id' | 'title' | 'trashed_at'>>(
+        `SELECT user_id, book_id, title, trashed_at FROM ${LIBRARY} WHERE id = ? AND trashed_at IS NOT NULL`,
+      )
+      .get(id);
+  }
+
+  /**
+   * Le compte devient détenteur du livre déjà connu du serveur sous l'empreinte du fichier reçu (fichier d'origine, hash
+   * courant ou ancien), qu'il le voie déjà ou non. `undefined` si aucun ne correspond ; `409` s'il le détient déjà,
+   * corbeille comprise. Depuis la liseuse, un livre que ce compte a supprimé est refusé (`409`, `status: removed`), sauf avec
+   * `force` s'il peut le faire revenir : sorti de la corbeille, ou ajouté de nouveau.
+   */
+  addKnown(ownerId: number, received: ReceivedFile, fromDevice = false, force = false): AddedBook | undefined {
+    const run = this.db.transaction(() => this.join(ownerId, received, [received.hashMd5], fromDevice, force));
+    const arrival = run.immediate();
+    return arrival && this.settle(ownerId, arrival);
+  }
+
+  /** Livre arrivé, ou refus : levé hors transaction, pour garder ce que l'envoi a appris. */
+  private settle(ownerId: number, arrival: Arrival): AddedBook {
+    if (arrival.refused === 'removed') throw new HttpError(409, 'book.removed', { status: 'removed' });
+    if (arrival.refused === 'present') throw new AlreadyInLibraryError(arrival.id);
+    const book = this.requireBook(ownerId, arrival.id);
+    return arrival.restored ? { ...book, restored: true } : book;
+  }
+
+  /** `hashes` : empreintes complètes du contenu reçu, avant et (si elle est connue) après réécriture. */
+  private join(
+    ownerId: number,
+    received: ReceivedFile | null,
+    hashes: string[],
+    fromDevice: boolean,
+    force: boolean,
+  ): Arrival | undefined {
+    const list = JSON.stringify(hashes);
+    // `entry_id` : livre vu ou à la corbeille. Un détenteur peut ne plus le voir (mode commun, supprimé par un autre).
+    const [book] = this.db
+      .prepare<
+        [number, number, string, string],
+        { id: number; file_hash_md5: string; entry_id: number | null; holder: number; visible: number; common: number }
+      >(
+        `SELECT b.id, b.file_hash_md5, v.id AS entry_id, v.id IS NOT NULL AND e.held_at IS NOT NULL AS holder,
+                v.id IS NOT NULL AND v.deleted_at IS NULL AS visible, (SELECT mode FROM library_mode) = 'shared' AS common
+           FROM books b
+           LEFT JOIN library_entries e ON e.book_id = b.id AND e.user_id = ?
+           LEFT JOIN ${LIBRARY} v ON v.id = e.id AND v.user_id = ?
+          WHERE b.original_md5 IN (SELECT value FROM json_each(?))
+             OR b.id IN (SELECT book_id FROM document_hashes WHERE hash_md5 IN (SELECT value FROM json_each(?)))
+          ORDER BY holder DESC, (v.id IS NULL) ASC, b.id ASC
+          LIMIT 1`,
+      )
+      .all(ownerId, ownerId, list, list);
+    if (book && received) this.markUploaded(ownerId, book.id, received);
+
+    const visible = book?.visible === 1;
+    const removal = fromDevice ? findRemoval(this.db, ownerId, hashes) : undefined;
+    // En mode commun, un livre connu que l'on ne voit pas a été supprimé pour tous.
+    const trashed = book?.visible === 0 && (book.holder === 1 || (fromDevice && book.common === 1));
+    if (force && fromDevice && trashed && book.entry_id !== null && this.restore(ownerId, book.entry_id)) {
+      return { id: book.entry_id, restored: true };
+    }
+    const kept = trashed || (removal !== undefined && !visible && !(force && removal.mayReturn));
+    if (received && kept) {
+      // Le livre d'un autre compte ne doit pas être lié à cette suppression : seules les empreintes le sont.
+      rememberFile(this.db, ownerId, trashed ? book.id : null, hashes, received);
+    }
+    if (fromDevice && kept) return { refused: 'removed' };
+    if (!book) return undefined;
+    // Supprimé et visible : ce compte l'a supprimé, un autre le lui partage. Il ne le détient pas de nouveau.
+    if (book.entry_id !== null && (book.holder === 1 || (removal && visible))) return { refused: 'present', id: book.entry_id };
+    const id = this.hold(ownerId, book.id, book.file_hash_md5);
+    liftRemovals(this.db, ownerId, book.id, [...hashes, book.file_hash_md5]);
+    return { id };
+  }
+
+  /** Le compte a envoyé ce fichier : la copie restée sur sa liseuse sera reconnue. */
+  private markUploaded(ownerId: number, bookId: number, file: ReceivedFile): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id) VALUES (?, ?, ?, ?)')
+      .run(ownerId, file.hashMd5, file.partialMd5, bookId);
+  }
+
+  /**
+   * Crée le livre et son entrée dans une seule transaction. Si le contenu est déjà connu (autre compte, ou envoi
+   * simultané du même fichier), rien n'est créé : le livre existant rejoint la bibliothèque, ou est refusé, comme avec
+   * `addKnown`, et le `file_path` retourné n'est pas celui de `book`.
+   */
+  createWithHash(ownerId: number, book: NewBook, fromDevice = false, force = false): AddedBook {
+    const run = this.db.transaction((): Arrival => {
+      const received = book.received ?? null;
+      const hashes = [...(received ? [received.hashMd5] : []), book.file_hash_md5];
+      const known = this.join(ownerId, received, hashes, fromDevice, force);
+      if (known) {
+        // Livre importé avant que l'empreinte d'origine soit gardée : on l'apprend maintenant.
+        if (!known.refused && received) {
+          this.db
+            .prepare(
+              `UPDATE books SET original_md5 = ?
+                WHERE id = (SELECT book_id FROM library_entries WHERE id = ?) AND original_md5 IS NULL`,
+            )
+            .run(received.hashMd5, known.id);
+        }
+        return known;
+      }
+      const result = this.db
+        .prepare(
+          `INSERT INTO books (title, sort_title, authors_json, series, series_index, language, isbn, publisher,
+                              published_date, description, file_path, file_hash_md5, file_size, original_md5)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          book.title,
+          book.sort_title,
+          JSON.stringify(book.authors),
+          book.series,
+          book.series_index,
+          book.language,
+          book.isbn,
+          book.publisher,
+          book.published_date,
+          book.description,
+          book.file_path,
+          book.file_hash_md5,
+          book.file_size,
+          received?.hashMd5 ?? null,
+        );
+      const bookId = Number(result.lastInsertRowid);
+      this.insertCurrentHash(bookId, book.file_hash_md5, book.partial_md5);
+      if (received) this.markUploaded(ownerId, bookId, received);
+      const id = this.hold(ownerId, bookId, null);
+      liftRemovals(this.db, ownerId, bookId, hashes);
+      if (book.cover) {
+        const coverPath = `${bookId}.${book.cover.extension}`;
+        this.setCover(ownerId, id, coverPath);
+        book.cover.commitFile(coverPath);
+      }
+      return { id };
+    });
+    return this.settle(ownerId, run.immediate());
+  }
+
+  /**
+   * Édition avec nouveau fichier : met à jour la fiche, passe l'ancien hash en alias (`is_current = 0`) et enregistre
+   * le nouveau, dans une seule transaction. Si le contenu redevient celui d'une ancienne version du même livre, son hash
+   * redevient courant ; celui d'un autre livre est refusé (`409`). `commitFile` (renommage du fichier) est exécuté en dernier, avant le COMMIT :
+   * s'il échoue, tout est annulé.
+   */
+  updateWithNewHash(
+    ownerId: number,
+    id: number,
+    fields: BookFields,
+    file: { hashMd5: string; partialMd5?: string | null; size: number },
+    commitFile: () => void,
+  ): BookRecord {
+    const run = this.db.transaction((): void => {
+      const { book_id: bookId } = this.requireEditable(ownerId, id);
+      const clash = this.db.prepare<[string], { book_id: number }>('SELECT book_id FROM document_hashes WHERE hash_md5 = ?').get(file.hashMd5);
+      if (clash && clash.book_id !== bookId) throw new HttpError(409, 'book.hashConflict');
+      if (clash) this.forgetHash(bookId, file.hashMd5);
+      this.writeFields(bookId, fields);
+      this.db.prepare('UPDATE books SET file_hash_md5 = ?, file_size = ? WHERE id = ?').run(file.hashMd5, file.size, bookId);
+      this.db.prepare('UPDATE document_hashes SET is_current = 0 WHERE book_id = ?').run(bookId);
+      this.insertCurrentHash(bookId, file.hashMd5, file.partialMd5);
+      commitFile();
+    });
+    run();
+    return this.requireBook(ownerId, id);
+  }
+
+  /**
+   * Retire un ancien hash qui va être réinséré comme courant : `KNOWN_HASH` suit l'ordre des insertions, il doit donc
+   * redevenir le dernier. Un compte arrivé avec ce hash connaît toujours les suivants : son repère passe au premier d'entre eux.
+   */
+  private forgetHash(bookId: number, hashMd5: string): void {
+    this.db
+      .prepare(
+        `UPDATE library_entries
+            SET since_md5 = COALESCE(
+                  (SELECT n.hash_md5 FROM document_hashes n
+                    WHERE n.book_id = library_entries.book_id
+                      AND n.rowid > (SELECT s.rowid FROM document_hashes s WHERE s.hash_md5 = library_entries.since_md5)
+                    ORDER BY n.rowid LIMIT 1),
+                  since_md5)
+          WHERE book_id = ? AND since_md5 = ?`,
+      )
+      .run(bookId, hashMd5);
+    this.db.prepare('DELETE FROM document_hashes WHERE book_id = ? AND hash_md5 = ?').run(bookId, hashMd5);
+  }
+
+  /**
+   * Hash déjà pris par un autre livre que `bookId`, sous une version que ce compte ne connaît pas : un refus lui en
+   * révélerait l'existence. Une ancienne version de `bookId` lui-même n'est jamais refusée, donc jamais révélée.
+   */
+  isHashHidden(ownerId: number, bookId: number, hashMd5: string): boolean {
+    const row = this.db
+      .prepare<[number, string, number], { known: number }>(
+        `SELECT EXISTS (SELECT 1 FROM ${LIBRARY} b WHERE b.book_id = h.book_id AND b.user_id = ? AND ${KNOWN_HASH}) AS known
+           FROM document_hashes h WHERE h.hash_md5 = ? AND h.book_id != ?`,
+      )
+      .get(ownerId, hashMd5, bookId);
+    return row?.known === 0;
+  }
+
+  /** Livre commun dont ce compte peut modifier la fiche, le fichier et la couverture. */
+  private editableBookId(ownerId: number, id: number): number | undefined {
+    const book = this.findById(ownerId, id);
+    return book?.can_edit ? book.book_id : undefined;
+  }
+
+  private requireBook(ownerId: number, id: number): BookRecord {
+    const book = this.findById(ownerId, id);
+    if (!book) throw new Error('Livre introuvable après écriture.');
+    return book;
+  }
+
+  /**
+   * Le compte détient désormais le livre ; retourne l'identifiant de son entrée. S'il en avait déjà une, son état est
+   * gardé ; la date et l'empreinte d'arrivée repartent de maintenant si le livre ne lui était plus visible.
+   */
+  private hold(ownerId: number, bookId: number, sinceMd5: string | null): number {
+    const visible = this.db
+      .prepare<[number, number], { id: number }>(
+        `SELECT id FROM ${LIBRARY} WHERE book_id = ? AND user_id = ? AND deleted_at IS NULL`,
+      )
+      .get(bookId, ownerId);
+    if (visible) {
+      this.db.prepare(`UPDATE library_entries SET held_at = ${NOW_MS}, deleted_at = NULL WHERE id = ?`).run(visible.id);
+      return visible.id;
+    }
+    const row = this.db
+      .prepare<[number, number, string | null], { id: number }>(
+        `INSERT INTO library_entries (user_id, book_id, since_md5, held_at) VALUES (?, ?, ?, ${NOW_MS})
+         ON CONFLICT (user_id, book_id) DO UPDATE
+           SET held_at = excluded.held_at, shared = 0, deleted_at = NULL, since_md5 = excluded.since_md5,
+               added_at = datetime('now'), updated_at = datetime('now')
+         RETURNING id`,
+      )
+      .get(ownerId, bookId, sinceMd5);
+    if (!row) throw new Error('Entrée de bibliothèque introuvable après écriture.');
+    return row.id;
+  }
+
+  private insertCurrentHash(bookId: number, hashMd5: string, partialMd5: string | null | undefined): void {
+    this.db
+      .prepare('INSERT INTO document_hashes (book_id, hash_md5, partial_md5, is_current) VALUES (?, ?, ?, 1)')
+      .run(bookId, hashMd5, partialMd5 ?? null);
+  }
+
+  /** Livres (tous comptes, corbeille comprise) dont le hash courant n'a pas de hash partiel — rattrapage au démarrage. */
+  listMissingPartialHashes(): MissingPartialHash[] {
+    return this.db
+      .prepare<[], MissingPartialHash>(
+        `SELECT h.book_id, h.hash_md5, b.file_path FROM document_hashes h
+           JOIN books b ON b.id = h.book_id
+          WHERE h.is_current = 1 AND h.partial_md5 IS NULL
+          ORDER BY h.book_id ASC`,
+      )
+      .all();
+  }
+
+  setPartialHash(bookId: number, hashMd5: string, partialMd5: string): void {
+    this.db.prepare('UPDATE document_hashes SET partial_md5 = ? WHERE book_id = ? AND hash_md5 = ?').run(partialMd5, bookId, hashMd5);
+  }
+
+  /** Édition sans changement d'octets du fichier : seules les colonnes de la fiche sont mises à jour. */
+  updateFields(ownerId: number, id: number, fields: BookFields): BookRecord {
+    this.writeFields(this.requireEditable(ownerId, id).book_id, fields);
+    return this.requireBook(ownerId, id);
+  }
+
+  private writeFields(bookId: number, fields: BookFields): void {
+    this.db
+      .prepare(
+        `UPDATE books SET title = ?, sort_title = ?, authors_json = ?, series = ?, series_index = ?, language = ?, isbn = ?,
+                          publisher = ?, published_date = ?, description = ?, updated_at = datetime('now')
+          WHERE id = ?`,
+      )
+      .run(
+        fields.title,
+        fields.sort_title,
+        JSON.stringify(fields.authors),
+        fields.series,
+        fields.series_index,
+        fields.language,
+        fields.isbn,
+        fields.publisher,
+        fields.published_date,
+        fields.description,
+        bookId,
+      );
+  }
+
+  setCover(ownerId: number, id: number, coverPath: string | null): void {
+    this.db.prepare('UPDATE books SET cover_path = ? WHERE id = ?').run(coverPath, this.editableBookId(ownerId, id) ?? null);
+  }
+
+  /** Pose une couverture sur un livre qui n'en a pas ; `false` s'il en a déjà une ou n'existe plus. */
+  addMissingCover(ownerId: number, id: number, cover: NewCover): boolean {
+    const run = this.db.transaction((): boolean => {
+      const bookId = this.editableBookId(ownerId, id);
+      if (bookId === undefined) return false;
+      const coverPath = `${bookId}.${cover.extension}`;
+      const { changes } = this.db
+        .prepare("UPDATE books SET cover_path = ?, updated_at = datetime('now') WHERE id = ? AND cover_path IS NULL")
+        .run(coverPath, bookId);
+      if (changes === 0) return false;
+      cover.commitFile(coverPath);
+      return true;
+    });
+    return run();
+  }
+
+  /**
+   * Dernière réponse gardée d'une source de métadonnées, avec son âge. Une réponse antérieure à l'ajout d'un livre déjà
+   * connu du serveur est ignorée : elle vient d'un autre compte.
+   */
+  findMetadataSource(ownerId: number, id: number, source: string): CachedMetadata | undefined {
+    const row = this.db
+      .prepare<[string, number, string, number], { payload: string; fetched_at: string; fresh: number }>(
+        `SELECT m.payload, m.fetched_at, m.fetched_at > datetime('now', ?) AS fresh
+           FROM metadata_sources m JOIN ${LIBRARY} b ON b.book_id = m.book_id
+          WHERE b.id = ? AND m.source = ? AND b.user_id = ? AND (b.since_md5 IS NULL OR m.fetched_at > b.added_at)`,
+      )
+      .get(`-${METADATA_CACHE_DAYS} days`, id, source, ownerId);
+    return row && { ...row, fresh: row.fresh === 1 };
+  }
+
+  /** Garde la réponse d'une source et retourne sa date ; `null` si le livre n'est plus modifiable. */
+  saveMetadataSource(ownerId: number, id: number, source: string, payload: string, confidence: number): string | null {
+    const row = this.db
+      .prepare<[string, string, number, number, number], { fetched_at: string }>(
+        `INSERT INTO metadata_sources (book_id, source, payload, confidence)
+         SELECT book_id, ?, ?, ? FROM ${LIBRARY} WHERE id = ? AND user_id = ? AND can_edit
+         ON CONFLICT (book_id, source) DO UPDATE
+           SET payload = excluded.payload, confidence = excluded.confidence, fetched_at = datetime('now')
+         RETURNING fetched_at`,
+      )
+      .get(source, payload, confidence, id, ownerId);
+    return row?.fetched_at ?? null;
+  }
+
+  setStatus(ownerId: number, id: number, status: BookStatus): BookRecord | undefined {
+    const result = this.db
+      .prepare(`UPDATE library_entries SET status = ?, status_source = 'manual', updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
+      .run(status, id, ownerId);
+    return result.changes > 0 ? this.findById(ownerId, id) : undefined;
+  }
+
+  setSyncEnabled(ownerId: number, id: number, enabled: boolean): boolean {
+    const result = this.db
+      .prepare(`UPDATE library_entries SET sync_enabled = ?, updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
+      .run(enabled ? 1 : 0, id, ownerId);
+    return result.changes > 0;
+  }
+
+  /**
+   * Livre entièrement envoyé à la liseuse : il quitte les flux OPDS jusqu'à ce qu'on le recoche. `updated_at` n'est
+   * volontairement pas touché (il alimente `updated` et `Last-Modified`, or le fichier n'a pas changé).
+   */
+  markSent(ownerId: number, id: number): boolean {
+    const result = this.db
+      .prepare(`UPDATE library_entries SET sync_enabled = 0, sent_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
+      .run(id, ownerId);
+    return result.changes > 0;
+  }
+
+  /** Le compte a téléchargé cette version : elle reste reconnue sur sa liseuse, quoi que devienne le livre. */
+  markReceived(ownerId: number, hashMd5: string): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO received_files (user_id, hash_md5, book_id)
+         SELECT u.id, h.hash_md5, h.book_id FROM users u JOIN document_hashes h WHERE u.id = ? AND h.hash_md5 = ?`,
+      )
+      .run(ownerId, hashMd5);
+  }
+
+  /** Partage un livre détenu avec tous les comptes, ou cesse de le partager. `409` dans la bibliothèque commune. */
+  setShared(ownerId: number, id: number, shared: boolean): BookRecord {
+    const run = this.db.transaction((): BookRecord => {
+      const book = this.findById(ownerId, id);
+      if (!book) throw new HttpError(404, 'book.notFound');
+      if (!book.can_share) throw book.can_edit ? new HttpError(409, 'book.commonLibrary') : new HttpError(403, 'book.notHolder');
+      this.db.prepare('UPDATE library_entries SET shared = ? WHERE id = ?').run(shared ? 1 : 0, id);
+      return this.requireBook(ownerId, id);
+    });
+    return run.immediate();
+  }
+
+  /**
+   * Met à la corbeille. Mode séparé : le livre quitte la bibliothèque de ce compte, et celle des autres si lui seul le
+   * partageait ; il lui reste visible si un autre le partage. Mode commun : il est retiré pour tous.
+   */
+  softDelete(ownerId: number, id: number): boolean {
+    const run = this.db.transaction((): boolean => {
+      const book = this.findById(ownerId, id);
+      if (!book) throw new HttpError(404, 'book.notFound');
+      if (!book.can_delete) throw new HttpError(403, book.can_edit ? 'book.deleteForbidden' : 'book.notHolder');
+      rememberRemovals(this.db, ownerId, [book.book_id]);
+      const result = this.db
+        .prepare(
+          `UPDATE library_entries SET deleted_at = datetime('now'), updated_at = datetime('now')
+            WHERE book_id = ? AND ${CONCERNED} AND held_at IS NOT NULL AND deleted_at IS NULL`,
+        )
+        .run(book.book_id, ownerId);
+      return result.changes > 0;
+    });
+    return run.immediate();
+  }
+
+  /**
+   * Sort un livre de la corbeille, avec le partage qu'il avait. En mode commun, il revient pour tous ; un détenteur qui
+   * l'avait mis à la corbeille avant les autres, en mode séparé, l'y garde.
+   */
+  restore(ownerId: number, id: number): BookRecord | undefined {
+    const run = this.db.transaction((): BookRecord | undefined => {
+      const entry = this.findTrashed(id);
+      if (entry?.user_id !== ownerId) return undefined;
+      this.db
+        .prepare(
+          `UPDATE library_entries SET deleted_at = NULL, updated_at = datetime('now')
+            WHERE book_id = ? AND ${CONCERNED} AND deleted_at = ?`,
+        )
+        .run(entry.book_id, ownerId, entry.trashed_at);
+      liftRestored(this.db, ownerId, entry.book_id);
+      return this.requireBook(ownerId, id);
+    });
+    return run.immediate();
+  }
+
+  /** Alias de hash d'un livre depuis son ajout par ce compte (courant en premier). */
+  listHashes(ownerId: number, id: number): Array<{ hash_md5: string; is_current: number }> {
+    return this.db
+      .prepare<[number, number], { hash_md5: string; is_current: number }>(
+        `SELECT h.hash_md5, h.is_current FROM document_hashes h
+           JOIN ${LIBRARY} b ON b.book_id = h.book_id
+          WHERE b.id = ? AND b.user_id = ? AND ${KNOWN_HASH}
+          ORDER BY h.is_current DESC, h.created_at DESC`,
+      )
+      .all(id, ownerId);
+  }
+}

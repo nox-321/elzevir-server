@@ -1,0 +1,157 @@
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Express } from 'express';
+import { createApp } from '../../src/app.js';
+import { AttemptLimiter } from '../../src/auth/bruteforce.js';
+import { hashPassword } from '../../src/auth/password.js';
+import { SessionService } from '../../src/auth/session.js';
+import { bootstrapAdmin } from '../../src/bootstrap.js';
+import { ensureDataDirs, loadConfig, type Config } from '../../src/config.js';
+import { openDatabase, type Db } from '../../src/db.js';
+import { md5String } from '../../src/epub/hash.js';
+import type { EpubContext } from '../../src/epub/types.js';
+import { BackupsRepo } from '../../src/repos/backups.js';
+import { BooksRepo } from '../../src/repos/books.js';
+import { InventoriesRepo } from '../../src/repos/inventories.js';
+import { ProgressRepo } from '../../src/repos/progress.js';
+import { ShelvesRepo } from '../../src/repos/shelves.js';
+import { UsersRepo } from '../../src/repos/users.js';
+
+export const ADMIN_USER = 'admin';
+export const ADMIN_PASSWORD = 'correct horse battery staple';
+export const MEMBER_USER = 'lectrice';
+export const MEMBER_PASSWORD = 'une phrase de passe très longue';
+
+export interface TestContext {
+  config: Config;
+  db: Db;
+  users: UsersRepo;
+  books: BooksRepo;
+  shelves: ShelvesRepo;
+  sessions: SessionService;
+  limiter: AttemptLimiter;
+  epub: EpubContext;
+  app: Express;
+  adminId: number;
+  memberId: number;
+  baseUrl: string;
+  close: () => Promise<void>;
+}
+
+/** Instance complète (base SQLite sur fichier temporaire, serveur HTTP sur un port libre). */
+export async function createTestContext(envOverrides: Record<string, string> = {}): Promise<TestContext> {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'elzevir-test-'));
+  const config = loadConfig({
+    DATA_DIR: dataDir,
+    ADMIN_USER,
+    ADMIN_PASSWORD,
+    TRUST_PROXY: '0',
+    ...envOverrides,
+  } as NodeJS.ProcessEnv);
+  ensureDataDirs(config);
+  const db = openDatabase(config.databasePath);
+  const users = new UsersRepo(db);
+  await bootstrapAdmin(users, config);
+  const adminId = users.findByUsername(ADMIN_USER)?.id ?? 0;
+  const member = users.create({
+    username: MEMBER_USER,
+    passwordHash: await hashPassword(MEMBER_PASSWORD),
+    syncKeyMd5: md5String(MEMBER_PASSWORD),
+    role: 'member',
+  });
+  const books = new BooksRepo(db);
+  const shelves = new ShelvesRepo(db);
+  const sessions = new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays);
+  const limiter = new AttemptLimiter();
+  const app = createApp({
+    config,
+    users,
+    books,
+    shelves,
+    sessions,
+    limiter,
+    progress: new ProgressRepo(db),
+    backups: new BackupsRepo(db),
+    inventories: new InventoriesRepo(db),
+    kosyncLimiter: new AttemptLimiter(),
+  });
+  const server: Server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    config,
+    db,
+    users,
+    books,
+    shelves,
+    sessions,
+    limiter,
+    app,
+    adminId,
+    memberId: member.id,
+    epub: { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books },
+    baseUrl: `http://127.0.0.1:${port}`,
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export interface ApiResponse {
+  status: number;
+  headers: Headers;
+  body: unknown;
+}
+
+export class ApiClient {
+  cookie = '';
+
+  constructor(private readonly baseUrl: string) {}
+
+  async request(method: string, url: string, init: { json?: unknown; form?: FormData } = {}): Promise<ApiResponse> {
+    const headers: Record<string, string> = {};
+    if (this.cookie) headers['cookie'] = this.cookie;
+    let body: string | FormData | undefined;
+    if (init.json !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(init.json);
+    } else if (init.form) {
+      body = init.form;
+    }
+    const response = await fetch(`${this.baseUrl}${url}`, { method, headers, ...(body !== undefined ? { body } : {}) });
+    const text = await response.text();
+    let parsed: unknown = text;
+    try {
+      parsed = text.length > 0 ? (JSON.parse(text) as unknown) : null;
+    } catch {
+      parsed = text;
+    }
+    return { status: response.status, headers: response.headers, body: parsed };
+  }
+
+  async login(username: string, password: string): Promise<ApiResponse> {
+    const response = await this.request('POST', '/api/auth/login', { json: { username, password } });
+    const setCookie = response.headers.get('set-cookie');
+    if (response.status === 200 && setCookie) this.cookie = setCookie.split(';')[0] ?? '';
+    return response;
+  }
+
+  upload(epub: Buffer, fileName = 'livre.epub'): Promise<ApiResponse> {
+    const form = new FormData();
+    form.append('file', new Blob([epub], { type: 'application/epub+zip' }), fileName);
+    return this.request('POST', '/api/books', { form });
+  }
+}
+
+/** Dépose un fichier dans `DATA_DIR/tmp` comme le ferait la réception multipart, et retourne son chemin. */
+export function stageUpload(context: TestContext, content: Buffer): string {
+  const filePath = path.join(context.config.tmpDir, `upload-${Math.random().toString(16).slice(2)}`);
+  writeFileSync(filePath, content);
+  return filePath;
+}

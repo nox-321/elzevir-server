@@ -1,0 +1,34 @@
+# Dépendances
+node_modules/
+.pnpm-store/
+
+# Build
+dist/
+build/
+*.tsbuildinfo
+
+# Secrets — ne jamais committer
+.env
+.env.*
+!.env.example
+
+# Données locales (volume Docker en production)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Fichiers temporaires de conversion / réécriture
+tmp/
+*.tmp
+
+# Tests
+coverage/
+
+# Éditeurs / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

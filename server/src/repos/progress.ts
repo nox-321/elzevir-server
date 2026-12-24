@@ -1,0 +1,267 @@
+import type { Db } from '../db.js';
+import { msg } from '../i18n/text.js';
+import { HttpError } from '../lib/errors.js';
+import { LIBRARY, VISIBLE_ENTRY } from './library.js';
+
+/** Nombre maximal de documents suivis par utilisateur. */
+export const MAX_DOCUMENTS_PER_USER = 5_000;
+
+/** Seuils de progression qui font avancer l'état de lecture. */
+export const READING_THRESHOLD = 0.005;
+export const READ_THRESHOLD = 0.99;
+
+export interface ProgressRecord {
+  document: string;
+  progress: string;
+  percentage: number;
+  device: string;
+  device_id: string;
+  /** Epoch en secondes. */
+  updated_at: number;
+}
+
+export type BookProgress = Pick<ProgressRecord, 'percentage' | 'device' | 'updated_at'>;
+
+/** Nom d'appareil affiché pour une position venue du lecteur web. */
+export const WEB_DEVICE = 'Web';
+
+/** Position dans l'EPUB : `cfi` est exact, `href` et `progression` (dans ce fichier) servent de repli. */
+export interface WebLocator {
+  href: string;
+  progression: number;
+  cfi: string;
+}
+
+export interface WebProgress {
+  percentage: number;
+  locator: WebLocator;
+  /** Epoch en secondes. */
+  updated_at: number;
+}
+
+/** La plus récente des deux progressions ; à date égale, celle du web, qui est exacte. */
+export function latestProgress(
+  device: BookProgress | undefined,
+  web: Pick<WebProgress, 'percentage' | 'updated_at'> | undefined,
+): BookProgress | undefined {
+  if (!web || (device && device.updated_at > web.updated_at)) return device;
+  return { percentage: web.percentage, device: WEB_DEVICE, updated_at: web.updated_at };
+}
+
+const PROGRESS_COLUMNS = 'p.document, p.progress, p.percentage, p.device, p.device_id, p.updated_at';
+
+/**
+ * Progression kosync, rangée par (utilisateur, document), et position du lecteur web, rangée par (utilisateur, livre).
+ * La seconde n'est jamais renvoyée à la liseuse. **Toutes** les méthodes exigent `userId` et filtrent dessus.
+ * Le rattachement à un livre se fait à la lecture, sur tous les hashs connus du livre et sur les fichiers que ce compte a envoyés (`uploaded_files`) : une réécriture de l'EPUB ne
+ * demande donc aucune recopie, même si le livre a été corrigé par un autre compte. `bookId` désigne toujours
+ * l'entrée de bibliothèque ; `web_progress` range le livre commun. Les MD5 sont attendus en minuscules.
+ */
+export class ProgressRepo {
+  constructor(
+    private readonly db: Db,
+    private readonly maxDocuments = MAX_DOCUMENTS_PER_USER,
+  ) {}
+
+  /**
+   * Livre de l'utilisateur dont un hash (partiel ou complet, courant ou alias) correspond. Un hash partiel pouvant être
+   * partagé : les livres hors corbeille d'abord, puis le plus récemment modifié.
+   */
+  findBookId(userId: number, document: string): number | undefined {
+    return this.db
+      .prepare<{ userId: number; document: string }, { id: number }>(
+        `SELECT b.id FROM ${LIBRARY} b
+          WHERE b.user_id = @userId AND b.book_id IN (
+            SELECT book_id FROM document_hashes WHERE partial_md5 = @document OR hash_md5 = @document
+            UNION
+            SELECT book_id FROM uploaded_files WHERE user_id = @userId AND (partial_md5 = @document OR hash_md5 = @document))
+          ORDER BY (b.deleted_at IS NOT NULL) ASC, b.updated_at DESC, b.id DESC
+          LIMIT 1`,
+      )
+      .get({ userId, document })?.id;
+  }
+
+  /** Progression la plus récente envoyée par une liseuse, parmi tous les hashs d'un livre de l'utilisateur. */
+  findForBook(userId: number, bookId: number): ProgressRecord | undefined {
+    // À date égale (résolution d'une seconde), `rowid` départage : `record` réinsère la ligne à chaque envoi.
+    return this.db
+      .prepare<{ userId: number; bookId: number }, ProgressRecord>(
+        `WITH hashes AS (
+           SELECT h.hash_md5, h.partial_md5 FROM document_hashes h
+             JOIN ${LIBRARY} b ON b.book_id = h.book_id
+            WHERE b.id = @bookId AND b.user_id = @userId
+           UNION
+           SELECT f.hash_md5, f.partial_md5 FROM uploaded_files f
+             JOIN ${LIBRARY} b ON b.book_id = f.book_id AND b.user_id = f.user_id
+            WHERE b.id = @bookId AND b.user_id = @userId
+         )
+         SELECT ${PROGRESS_COLUMNS} FROM kosync_progress p
+          WHERE p.user_id = @userId
+            AND p.document IN (SELECT hash_md5 FROM hashes
+                               UNION SELECT partial_md5 FROM hashes WHERE partial_md5 IS NOT NULL)
+          ORDER BY p.updated_at DESC, p.rowid DESC
+          LIMIT 1`,
+      )
+      .get({ userId, bookId });
+  }
+
+  /** Position du lecteur web pour un livre de l'utilisateur. */
+  findWeb(userId: number, bookId: number): WebProgress | undefined {
+    const row = this.db
+      .prepare<{ userId: number; bookId: number }, Omit<WebProgress, 'locator'> & { locator: string }>(
+        `SELECT w.percentage, w.locator, w.updated_at FROM web_progress w
+           JOIN ${LIBRARY} b ON b.book_id = w.book_id AND b.user_id = w.user_id
+          WHERE w.user_id = @userId AND b.id = @bookId`,
+      )
+      .get({ userId, bookId });
+    return row && { ...row, locator: JSON.parse(row.locator) as WebLocator };
+  }
+
+  /** Progression à afficher pour un livre : liseuse ou lecteur web, la plus récente des deux. */
+  latestForBook(userId: number, bookId: number): BookProgress | undefined {
+    return latestProgress(this.findForBook(userId, bookId), this.findWeb(userId, bookId));
+  }
+
+  /**
+   * Enregistre la position du lecteur web et fait avancer l'état du livre, dans une seule transaction. `false` si le
+   * livre n'existe pas ou n'est pas visible par ce compte.
+   */
+  recordWeb(userId: number, bookId: number, entry: WebProgress): boolean {
+    const run = this.db.transaction((): boolean => {
+      const { changes } = this.db
+        .prepare(
+          `INSERT OR REPLACE INTO web_progress (user_id, book_id, percentage, locator, updated_at)
+           SELECT user_id, book_id, ?, ?, ? FROM ${LIBRARY} WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+        )
+        .run(entry.percentage, JSON.stringify(entry.locator), entry.updated_at, bookId, userId);
+      if (changes === 0) return false;
+      this.advanceStatus(userId, bookId, entry.percentage);
+      return true;
+    });
+    return run();
+  }
+
+  /**
+   * Comme `latestForBook`, pour plusieurs livres et en deux requêtes. Les livres sans progression (ou hors du
+   * périmètre de l'utilisateur) sont absents du résultat.
+   */
+  mapByBookIds(userId: number, bookIds: number[]): Map<number, BookProgress> {
+    const map = new Map<number, BookProgress>();
+    if (bookIds.length === 0) return map;
+
+    const placeholders = bookIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare<Array<number>, BookProgress & { book_id: number }>(
+        `WITH hashes AS (
+           SELECT b.id AS book_id, h.hash_md5, h.partial_md5 FROM document_hashes h
+             JOIN ${LIBRARY} b ON b.book_id = h.book_id
+            WHERE b.user_id = ? AND b.id IN (${placeholders})
+           UNION
+           SELECT b.id, f.hash_md5, f.partial_md5 FROM uploaded_files f
+             JOIN ${LIBRARY} b ON b.book_id = f.book_id AND b.user_id = f.user_id
+            WHERE b.user_id = ? AND b.id IN (${placeholders})
+         ),
+         documents AS (
+           SELECT book_id, hash_md5 AS document FROM hashes
+           UNION
+           SELECT book_id, partial_md5 FROM hashes WHERE partial_md5 IS NOT NULL
+         ),
+         ranked AS (
+           SELECT d.book_id, p.percentage, p.device, p.updated_at,
+                  ROW_NUMBER() OVER (PARTITION BY d.book_id ORDER BY p.updated_at DESC, p.rowid DESC) AS position
+             FROM documents d
+             JOIN kosync_progress p ON p.user_id = ? AND p.document = d.document
+         )
+         SELECT book_id, percentage, device, updated_at FROM ranked WHERE position = 1`,
+      )
+      .all(userId, ...bookIds, userId, ...bookIds, userId);
+
+    for (const { book_id: bookId, ...progress } of rows) map.set(bookId, progress);
+
+    const webRows = this.db
+      .prepare<number[], Pick<WebProgress, 'percentage' | 'updated_at'> & { book_id: number }>(
+        `SELECT b.id AS book_id, w.percentage, w.updated_at FROM web_progress w
+           JOIN ${LIBRARY} b ON b.book_id = w.book_id AND b.user_id = w.user_id
+          WHERE w.user_id = ? AND b.id IN (${placeholders})`,
+      )
+      .all(userId, ...bookIds);
+    for (const { book_id: bookId, ...web } of webRows) {
+      const latest = latestProgress(map.get(bookId), web);
+      if (latest) map.set(bookId, latest);
+    }
+    return map;
+  }
+
+  /**
+   * Progression à renvoyer pour un document : celle du livre correspondant si l'on en trouve un, sinon la ligne du
+   * document lui-même. `document` vaut toujours celui demandé.
+   */
+  resolve(userId: number, document: string): ProgressRecord | undefined {
+    const bookId = this.findBookId(userId, document);
+    const row = bookId !== undefined ? this.findForBook(userId, bookId) : this.findDocument(userId, document);
+    return row ? { ...row, document } : undefined;
+  }
+
+  /**
+   * Enregistre un envoi de la liseuse et fait avancer l'état du livre correspondant, dans une seule transaction.
+   * Un document inconnu est accepté ; `403` au-delà de `maxDocuments` documents pour l'utilisateur.
+   */
+  record(userId: number, entry: ProgressRecord): void {
+    const run = this.db.transaction((): void => {
+      if (!this.findDocument(userId, entry.document) && this.countDocuments(userId) >= this.maxDocuments) {
+        throw new HttpError(403, msg('kosync.tooManyDocuments', { max: this.maxDocuments }));
+      }
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO kosync_progress (user_id, document, progress, percentage, device, device_id, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(userId, entry.document, entry.progress, entry.percentage, entry.device, entry.device_id, entry.updated_at);
+      const bookId = this.findBookId(userId, entry.document);
+      if (bookId !== undefined) this.advanceStatus(userId, bookId, entry.percentage);
+    });
+    run();
+  }
+
+  /** Aligne l'état de livres fraîchement ajoutés, ou repris d'un autre compte, sur la progression de `userId`, s'il en a une. */
+  alignStatuses(userId: number, bookIds: number[]): void {
+    const run = this.db.transaction((): void => {
+      for (const bookId of bookIds) {
+        const latest = this.latestForBook(userId, bookId);
+        if (latest) this.advanceStatus(userId, bookId, latest.percentage);
+      }
+    });
+    run();
+  }
+
+  private findDocument(userId: number, document: string): ProgressRecord | undefined {
+    return this.db
+      .prepare<[number, string], ProgressRecord>(
+        `SELECT ${PROGRESS_COLUMNS} FROM kosync_progress p WHERE p.user_id = ? AND p.document = ?`,
+      )
+      .get(userId, document);
+  }
+
+  private countDocuments(userId: number): number {
+    const row = this.db
+      .prepare<[number], { total: number }>('SELECT COUNT(*) AS total FROM kosync_progress WHERE user_id = ?')
+      .get(userId);
+    return row?.total ?? 0;
+  }
+
+  /**
+   * L'état n'avance que dans un sens et `archived` n'est jamais modifié. `updated_at` n'est volontairement pas touché :
+   * il alimente `updated` et `Last-Modified` côté OPDS, alors que le fichier n'a pas changé. La source « kosync »
+   * veut dire « automatique » : le lecteur web l'utilise aussi (la contrainte de la table n'admet pas d'autre valeur).
+   */
+  private advanceStatus(userId: number, bookId: number, percentage: number): void {
+    if (percentage < READING_THRESHOLD) return;
+    const [next, from] = percentage >= READ_THRESHOLD ? ['read', "'to_read', 'reading'"] : ['reading', "'to_read'"];
+    this.db
+      .prepare(
+        `UPDATE library_entries SET status = ?, status_source = 'kosync'
+          WHERE ${VISIBLE_ENTRY} AND status IN (${from})`,
+      )
+      .run(next, bookId, userId);
+  }
+}

@@ -1,0 +1,67 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ADMIN_PASSWORD, ADMIN_USER, ApiClient, MEMBER_PASSWORD, MEMBER_USER, createTestContext, type TestContext } from './helpers/context.js';
+import { buildEpub } from './helpers/epub-fixture.js';
+
+describe('Inventaire de la liseuse', () => {
+  let context: TestContext;
+  let admin: ApiClient;
+  let member: ApiClient;
+  let bookId: number;
+  let hash: string;
+
+  beforeAll(async () => {
+    context = await createTestContext({ TRUST_PROXY: '1' });
+    admin = new ApiClient(context.baseUrl);
+    member = new ApiClient(context.baseUrl);
+    await admin.login(ADMIN_USER, ADMIN_PASSWORD);
+    await member.login(MEMBER_USER, MEMBER_PASSWORD);
+    bookId = ((await admin.upload(await buildEpub({ title: 'Présent', chapterText: 'inv' }), 'p.epub')).body as { id: number }).id;
+    hash = context.db.prepare<[], { partial_md5: string }>('SELECT partial_md5 FROM document_hashes WHERE is_current = 1').get()!.partial_md5;
+  });
+
+  afterAll(async () => {
+    await context.close();
+  });
+
+  async function send(books: unknown, user = ADMIN_USER, password = ADMIN_PASSWORD) {
+    const response = await fetch(`${context.baseUrl}/device/inventory`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`,
+        'content-type': 'application/json',
+        'x-forwarded-proto': 'https',
+      },
+      body: JSON.stringify({ format: 1, device: 'Vivlio', books }),
+    });
+    return { status: response.status, body: (await response.json()) as unknown };
+  }
+
+  const titles = async (client: ApiClient, filter: string) =>
+    ((await client.request('GET', `/api/books?device=${filter}`)).body as { items: Array<{ id: number }> }).items.map((book) => book.id);
+
+  it('reconnaît les livres du compte, puis remplace l’inventaire', async () => {
+    const unknown = 'a'.repeat(32);
+    expect(await send([hash, hash.toUpperCase(), unknown])).toEqual({ status: 200, body: { received: 2, matched: 1, unknown: 1, unknown_books: [unknown], removed_books: [] } });
+    expect(await titles(admin, 'present')).toEqual([bookId]);
+    expect((await send([])).body).toEqual({ received: 0, matched: 0, unknown: 0, unknown_books: [], removed_books: [] });
+    expect(await titles(admin, 'present')).toEqual([]);
+    expect(await titles(admin, 'absent')).toEqual([bookId]);
+  });
+
+  it('ne reconnaît rien du livre privé d’un autre compte', async () => {
+    expect((await send([hash], MEMBER_USER, MEMBER_PASSWORD)).body).toEqual({ received: 1, matched: 0, unknown: 1, unknown_books: [hash], removed_books: [] });
+  });
+
+  it('ne change pas l’envoi à la liseuse', async () => {
+    const state = () => context.db.prepare('SELECT sync_enabled, sent_at FROM library_entries WHERE id = ?').get(bookId);
+    const before = state();
+    await send([hash]);
+    expect(state()).toEqual(before);
+  });
+
+  it('refuse un contenu ou un mot de passe invalide', async () => {
+    expect((await send(['xyz'])).status).toBe(400);
+    expect((await send(Array.from({ length: 5001 }, () => hash))).status).toBe(400);
+    expect((await send([], ADMIN_USER, 'faux mot de passe')).status).toBe(401);
+  });
+});

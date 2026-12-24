@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chercher un livre</title>
+    <link rel="stylesheet" href="panel.css">
+    <script src="panel.js"></script>
+  </head>
+  <body>
+    <form id="search" role="search">
+      <label for="query" data-text="label"></label>
+      <div class="line">
+        <input id="query" type="search" autocomplete="off" maxlength="200">
+        <button type="submit" data-text="search"></button>
+      </div>
+    </form>
+    <p id="status" role="status"></p>
+    <ul id="results"></ul>
+  </body>
+</html>

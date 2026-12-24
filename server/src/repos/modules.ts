@@ -4,7 +4,7 @@ import type { ModuleManifest } from '../modules/manifest.js';
 /** `busy` : code du module en cours ; `recent` : démarré depuis peu. Relevé au démarrage qui suit un arrêt brutal. */
 export type ModuleGuard = 'busy' | 'recent';
 export type ModuleProblem = 'crashed' | 'start_failed' | 'incomplete';
-export type ModuleLogCode = 'started' | 'stopped' | 'task_failed' | ModuleProblem;
+export type ModuleLogCode = 'started' | 'stopped' | 'task_failed' | 'request_failed' | ModuleProblem;
 
 export interface ModuleRecord {
   id: string;
@@ -40,7 +40,8 @@ const MAX_LOG_ENTRIES = 200;
 function toRecord({ manifest_json: manifest, settings_json: settings, enabled, last_run_ok: ok, ...row }: ModuleRow): ModuleRecord {
   return {
     ...row,
-    manifest: JSON.parse(manifest) as ModuleManifest,
+    // Un module installé avant la version 1.4.0 n'a pas `api` : c'était toujours 1.
+    manifest: { api: 1, ...(JSON.parse(manifest) as Omit<ModuleManifest, 'api'>) },
     settings: JSON.parse(settings) as Record<string, string>,
     enabled: enabled === 1,
     last_run_ok: ok === null ? null : ok === 1,

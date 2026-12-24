@@ -2489,6 +2489,32 @@ button.book-title-btn:hover .book-title {
   border-top: 1px solid var(--border);
 }
 
+.module-item + .module-item,
+.module-item + .settings-row {
+  border-top: 1px solid var(--border);
+}
+
+.module-panel {
+  padding-bottom: 0.875rem;
+}
+
+.module-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.module-panel-frame {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  min-height: 480px;
+  margin-top: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
 .settings-version {
   text-align: center;
 }

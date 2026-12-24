@@ -285,6 +285,6 @@ describe('Route d’envoi des fournisseurs', () => {
 
   it('annonce la version du serveur au compte connecté', async () => {
     await setUp();
-    expect((await member.request('GET', '/api/auth/me')).body).toMatchObject({ server_version: '1.3.0' });
+    expect((await member.request('GET', '/api/auth/me')).body).toMatchObject({ server_version: '1.4.0' });
   });
 });

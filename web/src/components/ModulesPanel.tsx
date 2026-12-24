@@ -5,6 +5,7 @@ import { formatElapsed, formatMoment } from '../format';
 import { RichText } from '../i18n/RichText';
 import { useLanguage, useTranslate } from '../i18n/useTranslate';
 import { ConfirmActions } from './ConfirmActions';
+import { ModulePanel } from './ModulePanelFrame';
 import type { Notify } from './Notice';
 import { SettingsRow } from './SettingsRow';
 
@@ -74,26 +75,30 @@ export function ModulesPanel({ notify, onUnauthorized }: ModulesPanelProps) {
       )}
       {!data && !error && <p className="backup-message muted">{t('modules.loading')}</p>}
       {data?.modules.map((module) => (
-        <SettingsRow key={module.id} title={<bdi>{module.name}</bdi>} hint={summarize(module)}>
-          <ModuleForm
-            // Une mise à jour peut changer les réglages : la saisie repart de zéro.
-            key={`${module.version} ${module.installed_at}`}
-            module={module}
-            accounts={data.accounts}
-            onChanged={load}
-            onUnauthorized={onUnauthorized}
-          />
-          <ModuleLog id={module.id} onOpen={load} onUnauthorized={onUnauthorized} />
-          <Uninstall
-            module={module}
-            onUninstalled={async () => {
-              notify('info', t('modules.uninstalled', { name: module.name }));
-              await load();
-              focusById(panelId);
-            }}
-            onUnauthorized={onUnauthorized}
-          />
-        </SettingsRow>
+        <div key={module.id} className="module-item">
+          <SettingsRow title={<bdi>{module.name}</bdi>} hint={summarize(module)}>
+            <ModuleForm
+              // Une mise à jour peut changer les réglages : la saisie repart de zéro.
+              key={`${module.version} ${module.installed_at}`}
+              module={module}
+              accounts={data.accounts}
+              onChanged={load}
+              onUnauthorized={onUnauthorized}
+            />
+            <ModuleLog id={module.id} onOpen={load} onUnauthorized={onUnauthorized} />
+            <Uninstall
+              module={module}
+              onUninstalled={async () => {
+                notify('info', t('modules.uninstalled', { name: module.name }));
+                await load();
+                focusById(panelId);
+              }}
+              onUnauthorized={onUnauthorized}
+            />
+          </SettingsRow>
+          {/* La bibliothèque est relue à chaque ouverture ; ici, seul l'état des modules peut être périmé. */}
+          <ModulePanel key={`panel ${module.version} ${module.installed_at}`} module={module} onReload={load} />
+        </div>
       ))}
       {data && (
         <SettingsRow title={t('modules.install')} hint={t('modules.installHint')}>

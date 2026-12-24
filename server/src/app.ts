@@ -32,6 +32,7 @@ import { createDeviceBooksRouter } from './routes/device-books.js';
 import { createEnrichRouter } from './routes/enrich.js';
 import { createInventoriesRouter, createInventoryRouter } from './routes/inventories.js';
 import { createKosyncRouter } from './routes/kosync.js';
+import { createModuleRuntimeRouter } from './routes/module-runtime.js';
 import { createModulesRouter } from './routes/modules.js';
 import { createOpdsRouter } from './routes/opds.js';
 import { createProviderTokensRouter } from './routes/provider-tokens.js';
@@ -107,7 +108,7 @@ const MAX_RECEIPTS = 60;
 const MAX_JOURNAL_UPLOADS = 120;
 
 const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -163,6 +164,7 @@ export function createApp(deps: AppDeps): Express {
     res.json({ state: 'OK' });
   });
 
+  app.use('/api/modules/:id', createModuleRuntimeRouter({ modules: deps.modules, guards: [sessions.requireSession(), requireAdmin] }));
   app.use('/api', express.json({ limit: '100kb' }));
   app.use('/api/auth', createAuthRouter({ users, sessions, limiter, libraryMode: config.libraryMode }));
   app.use('/api', sessions.requireSession());

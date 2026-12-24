@@ -11,6 +11,7 @@ import type { UsersRepo } from '../repos/users.js';
 import { extractModule } from './archive.js';
 import { ModuleInstance, type InstanceTimings } from './instance.js';
 import type { ModuleSetting } from './manifest.js';
+import type { ModuleRequest } from './router.js';
 
 /** Un module tel que l'administrateur le voit. Un secret n'y est jamais : seulement s'il est renseigné. */
 export interface ModuleView {
@@ -23,6 +24,8 @@ export interface ModuleView {
   settings: Array<ModuleSetting & { value: string | null; is_set: boolean }>;
   last_run: { at: number; ok: boolean } | null;
   installed_at: number;
+  /** Panneau du module, s'il en a un. */
+  ui: { title: string } | null;
 }
 
 export interface ModuleChange {
@@ -37,7 +40,7 @@ export interface ModuleTimings extends InstanceTimings {
   probationMs: number;
 }
 
-const DEFAULT_TIMINGS: ModuleTimings = { minuteMs: 60_000, startMs: 15_000, stopMs: 5_000, probationMs: 60_000 };
+const DEFAULT_TIMINGS: ModuleTimings = { minuteMs: 60_000, startMs: 15_000, stopMs: 5_000, getMs: 30_000, postMs: 5 * 60_000, probationMs: 60_000 };
 
 const STAGING_PREFIX = '.install-';
 const CODE_PREFIX = 'code-';
@@ -86,6 +89,23 @@ export class ModuleManager {
   listLog(id: string): ModuleLogEntry[] {
     this.require(id);
     return this.repo.listLog(id);
+  }
+
+  /** Module dont les routes peuvent répondre. */
+  runtime(id: string): ModuleInstance {
+    if (this.require(id).manifest.api < 2) throw new HttpError(404, 'request.routeNotFound');
+    const instance = this.instances.get(id);
+    if (!instance?.serving) throw new HttpError(409, 'modules.notRunning');
+    return instance;
+  }
+
+  /** Page du panneau et son dossier, relatif à `codeDir`. */
+  panel(id: string): { codeDir: string; folder: string; page: string } {
+    const { manifest, folder } = this.require(id);
+    if (!manifest.ui) throw new HttpError(404, 'request.routeNotFound');
+    this.runtime(id);
+    const { dir, base } = path.posix.parse(manifest.ui.panel);
+    return { codeDir: path.join(this.modulesDir, id, folder), folder: dir, page: base };
   }
 
   /** Démarre les modules activés, sauf ceux qui travaillaient quand le serveur s'est arrêté brutalement. */
@@ -249,6 +269,7 @@ export class ModuleManager {
         tmpDir: path.join(home, 'tmp'),
         dataDir: path.join(home, 'data'),
         settings: Object.fromEntries(record.manifest.settings.map(({ key }) => [key, record.settings[key] ?? ''])),
+        hasRoutes: record.manifest.api >= 2,
         deposit: async (book) => {
           const ownerId = this.repo.find(id)?.user_id ?? null;
           if (ownerId === null) throw new HttpError(409, 'modules.recipientMissing');
@@ -260,8 +281,10 @@ export class ModuleManager {
           this.repo.recordRun(id, error === null);
           if (error !== null) this.log(record, 'task_failed', this.describe(error));
         },
+        onRequestError: (request, error, late) => this.requestError(record, request, error, late),
         onBusy: (busy) => {
-          if (!this.closing) this.repo.setGuard(id, busy ? 'busy' : probation ? 'recent' : null);
+          // Un traitement qui survit à l'arrêt de son instance n'efface pas le témoin de la suivante.
+          if (!this.closing && this.instances.get(id) === instance) this.repo.setGuard(id, busy ? 'busy' : probation ? 'recent' : null);
         },
       },
       this.timings,
@@ -300,6 +323,23 @@ export class ModuleManager {
       if (record) this.log(record, 'stopped', '');
     }
     this.repo.setGuard(id, null);
+  }
+
+  /**
+   * Erreur d'un gestionnaire. Avec un `status` de 400 à 599, son texte s'adresse à l'utilisateur ; sinon il ne voit qu'un
+   * message générique et le journal reçoit la pile. Une erreur tardive, que personne ne verra, est toujours notée.
+   */
+  private requestError(record: ModuleRecord, { method, path: route }: ModuleRequest, error: unknown, late: boolean): HttpError {
+    const status = (error as { status?: unknown } | null | undefined)?.status;
+    const expected = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599;
+    if (!expected || late) {
+      const detail = !expected && error instanceof Error && error.stack ? error.stack : this.describe(error);
+      this.log(record, 'request_failed', `${method} ${route} : ${detail}`);
+    }
+    if (!expected) return new HttpError(500, 'modules.requestFailed');
+    if (error instanceof HttpError) return new HttpError(status, (language) => this.redact(record, error.text(language)));
+    const message = this.redact(record, String((error as { message?: unknown }).message ?? ''));
+    return new HttpError(status, () => message);
   }
 
   private describe(error: unknown): string {
@@ -348,6 +388,7 @@ export class ModuleManager {
       }),
       last_run: record.last_run_at === null ? null : { at: record.last_run_at, ok: record.last_run_ok === true },
       installed_at: record.installed_at,
+      ui: manifest.ui ? { title: manifest.ui.title } : null,
     };
   }
 }

@@ -93,6 +93,8 @@ Installation, réglages et écriture d'un module : [`MODULES.md`](MODULES.md) (e
 - Pour démarrer sans aucun module : `MODULES_ENABLED=false`, puis redéployer. Rien n'est effacé.
 - Un module qui lit un dossier de l'hôte a besoin d'un second montage, lisible par l'uid 1000. La lecture seule suffit pour l'exemple
   `examples/import-dossier` : `/srv/depot:/depot:ro`.
+- Le panneau d'un module (Réglages → Modules → Ouvrir) s'affiche dans un cadre. Un proxy qui impose `X-Frame-Options: DENY` ou
+  `frame-ancestors 'none'` le laisse vide. Une action peut durer 5 minutes : un proxy au délai plus court la coupe avant.
 - Les secrets saisis pour un module sont en clair dans la base, donc dans les sauvegardes.
 
 Un programme qui tourne ailleurs n'a pas besoin de module : il envoie ses livres avec un jeton, voir [`PROVIDER-API.md`](PROVIDER-API.md)

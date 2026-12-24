@@ -43,7 +43,7 @@ The web interface is available in French and English; more languages can be adde
 ### Books from other programs
 
 - **[Provider API](PROVIDER-API.md)**: a script or another application adds books with an upload token, created in Settings → Sending books. A token can do nothing else and can be revoked at any time.
-- **[Modules](MODULES.md)** (off by default, `MODULES_ENABLED=true`): programs installed by an administrator as zip files, which run inside the server and add books by themselves. They have no isolation: only install those whose code you know.
+- **[Modules](MODULES.md)** (off by default, `MODULES_ENABLED=true`): programs installed by an administrator as zip files, which run inside the server and add books by themselves, or show administrators a panel in Settings → Modules where they search for a book and add it. They have no isolation: only install those whose code you know.
 - A book you deleted for good does not come back either way.
 
 ### Limitations

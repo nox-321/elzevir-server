@@ -2,9 +2,11 @@ import { chmod, lstat, mkdir, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Deposit } from '../epub/deposit.js';
+import { HttpError } from '../lib/errors.js';
 import { ENTRY_NAME } from './manifest.js';
+import { RouteTable, type ModuleRequest, type ModuleRouter, type RouteHandler } from './router.js';
 
-/** Interface offerte à un module, version 1 (`docs/MODULES.md`). Tout changement incompatible demande une nouvelle version. */
+/** Interface offerte à un module, versions 1 et 2 (`docs/MODULES.md`). Tout changement incompatible demande une nouvelle version. */
 export interface ModuleContext {
   addBook(book: { path: string; name: string }): Promise<Deposit>;
   every(minutes: number, task: () => unknown): void;
@@ -16,6 +18,7 @@ export interface ModuleContext {
 
 interface ModuleCode {
   start(context: ModuleContext): unknown;
+  routes?(router: ModuleRouter, context: ModuleContext): unknown;
   stop?(): unknown;
 }
 
@@ -25,9 +28,13 @@ export interface InstanceHost {
   tmpDir: string;
   dataDir: string;
   settings: Record<string, string>;
+  /** Le module peut déclarer des routes (`api: 2`). */
+  hasRoutes: boolean;
   deposit(book: { path: string; name: string }): Promise<Deposit>;
   log(message: string): void;
   onTask(error: unknown): void;
+  /** Réponse à donner à une requête en erreur, et note au journal ; `late` : le client n'attend plus. */
+  onRequestError(request: ModuleRequest, error: unknown, late: boolean): HttpError;
   /** Le code du module commence, ou finit, de travailler. */
   onBusy(busy: boolean): void;
 }
@@ -36,7 +43,13 @@ export interface InstanceTimings {
   minuteMs: number;
   startMs: number;
   stopMs: number;
+  /** Délais de réponse des routes du module. */
+  getMs: number;
+  postMs: number;
 }
+
+/** Secondes conseillées avant de réessayer un POST refusé parce qu'un autre est en cours. */
+const RETRY_AFTER_SECONDS = 5;
 
 const MIN_PERIOD_MINUTES = 5;
 /** Au-delà, `setInterval` déborde. */
@@ -64,11 +77,18 @@ async function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolea
 export class ModuleInstance {
   private active = true;
   private started = false;
+  /** `start()` du module a réussi : `stop()` lui est dû. */
+  private launched = false;
   private busy = 0;
   private code: ModuleCode | null = null;
   private readonly tasks: Array<() => void> = [];
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly running = new Set<Promise<unknown>>();
+  private readonly routes = new RouteTable();
+  /** Un POST est en cours, même si son client a déjà reçu un 504. */
+  private posting = false;
+  /** Met fin à l'attente de chaque requête en cours. */
+  private readonly waiting = new Set<(error: HttpError) => void>();
 
   constructor(
     private readonly host: InstanceHost,
@@ -89,15 +109,22 @@ export class ModuleInstance {
         if (typeof code?.start !== 'function') throw new Error('index.js : « export default { start(ctx) { … } } » attendu.');
         if (!this.active) return;
         this.code = code as ModuleCode;
-        await code.start(this.createContext());
+        const context = this.createContext();
+        await code.start(context);
+        this.launched = true;
+        if (!this.host.hasRoutes || code.routes === undefined || !this.active) return;
+        await code.routes(this.routes.router, context);
       };
       if (!(await settlesWithin(launch(), this.timings.startMs))) {
-        throw new Error(`start() n'a pas abouti en ${this.timings.startMs / 1000} s.`);
+        throw new Error(`${this.launched ? 'routes' : 'start'}() n'a pas abouti en ${this.timings.startMs / 1000} s.`);
       }
     } catch (error) {
-      this.halt();
+      // `routes` en échec : ce que `start` a ouvert doit être refermé.
+      if (this.launched && this.active) await this.stop();
+      else this.halt();
       throw error;
     } finally {
+      this.routes.close();
       this.leave();
     }
     this.started = true;
@@ -115,6 +142,59 @@ export class ModuleInstance {
       this.host.log(`stop() : ${String(error)}`);
     }
     await settlesWithin(Promise.allSettled([...this.running]), stopMs);
+    // Une requête sans fin retiendrait sinon son client, et l'arrêt du serveur, jusqu'à son délai.
+    for (const abandon of [...this.waiting]) abandon(new HttpError(409, 'modules.notRunning'));
+  }
+
+  /** Le module répond aux requêtes : démarré, et pas en cours d'arrêt. */
+  get serving(): boolean {
+    return this.active && this.started;
+  }
+
+  match(method: string, path: string): ReturnType<RouteTable['match']> {
+    return this.routes.match(method, path);
+  }
+
+  /**
+   * Exécute un gestionnaire et retourne sa réponse en JSON, ou `undefined` s'il ne retourne rien. Le délai dépassé
+   * n'interrompt pas le traitement : le verrou des POST est tenu jusqu'à sa fin réelle, ou l'arrêt du module.
+   */
+  handle(handler: RouteHandler, request: ModuleRequest): Promise<string | undefined> {
+    if (!this.serving) throw new HttpError(409, 'modules.notRunning');
+    const isPost = request.method === 'POST';
+    if (isPost && this.posting) throw new HttpError(429, 'modules.busy', { retryAfter: RETRY_AFTER_SECONDS });
+    let late = false;
+    const answer = async (): Promise<string | undefined> => {
+      try {
+        const value = await handler(request);
+        if (value === undefined) return undefined;
+        const json = JSON.stringify(value) as string | undefined;
+        if (json === undefined) throw new TypeError('valeur retournée impossible à écrire en JSON.');
+        return json;
+      } catch (error) {
+        throw this.host.onRequestError(request, error, late);
+      } finally {
+        if (isPost) this.posting = false;
+        this.leave();
+      }
+    };
+    this.enter();
+    if (isPost) this.posting = true;
+    const work = this.track(answer());
+    return new Promise((resolve, reject) => {
+      const finish = (): void => {
+        clearTimeout(timer);
+        this.waiting.delete(abandon);
+      };
+      const abandon = (error: HttpError): void => {
+        late = true;
+        finish();
+        reject(error);
+      };
+      const timer = setTimeout(() => abandon(new HttpError(504, 'modules.timeout')), isPost ? this.timings.postMs : this.timings.getMs);
+      this.waiting.add(abandon);
+      work.finally(finish).then(resolve, reject);
+    });
   }
 
   private halt(): void {

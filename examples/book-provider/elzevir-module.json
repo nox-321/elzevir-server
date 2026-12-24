@@ -1,0 +1,8 @@
+{
+  "id": "book-provider",
+  "name": "Fournisseur de livres (exemple)",
+  "version": "1.0.0",
+  "api": 2,
+  "type": "book-provider",
+  "ui": { "title": "Chercher un livre", "panel": "ui/panel.html" }
+}

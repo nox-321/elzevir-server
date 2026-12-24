@@ -14,7 +14,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries with book-by-book sharing, or one common library.
-- **Books from other programs**: a script can [send books](docs/PROVIDER-API.md) with a token that does nothing else, and optional [modules](docs/MODULES.md) can fetch them from inside the server.
+- **Books from other programs**: a script can [send books](docs/PROVIDER-API.md) with a token that does nothing else, and optional [modules](docs/MODULES.md) can fetch them from inside the server, on their own or from a search panel in the settings.
 - **English and French**, and [open to other languages](docs/TRANSLATING.md).
 
 EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in the web reader.

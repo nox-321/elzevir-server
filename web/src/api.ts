@@ -79,6 +79,8 @@ export interface ServerModule {
   settings: Array<{ key: string; label: string; type: 'text' | 'secret'; required: boolean; value: string | null; is_set: boolean }>;
   last_run: { at: number; ok: boolean } | null;
   installed_at: number;
+  /** Panneau du module, s'il en a un. */
+  ui: { title: string } | null;
 }
 
 export interface ModuleChange {
@@ -92,7 +94,7 @@ export interface ModuleLogEntry {
   id: number;
   logged_at: number;
   /** Évènement constaté par le serveur ; `null` : message du module. */
-  code: 'started' | 'stopped' | 'task_failed' | ModuleProblem | null;
+  code: 'started' | 'stopped' | 'task_failed' | 'request_failed' | ModuleProblem | null;
   message: string;
 }
 

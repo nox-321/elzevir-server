@@ -5,6 +5,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type yauzl from 'yauzl';
 import { CbzFormatError, isListingTooLarge, openZip, visitEntries } from '../cbz/archive.js';
+import { msg } from '../i18n/text.js';
 import { ModuleFormatError } from './errors.js';
 import { ENTRY_NAME, MANIFEST_NAME, parseManifest, type ModuleManifest } from './manifest.js';
 
@@ -100,6 +101,10 @@ export async function extractModule(zipPath: string, folder: string): Promise<Mo
   const manifestPath = path.join(folder, MANIFEST_NAME);
   if ((await lstat(manifestPath)).size > MAX_MANIFEST_BYTES) throw new ModuleFormatError('modules.manifestJson');
   const manifest = parseManifest(await readFile(manifestPath, 'utf8'));
+  if (manifest.ui) {
+    const panel = await lstat(path.join(folder, manifest.ui.panel)).catch(() => null);
+    if (!panel?.isFile()) throw new ModuleFormatError(msg('modules.panelMissing', { path: manifest.ui.panel }));
+  }
   // Sans ce fichier, « .js » désignerait un module CommonJS.
   await writeFile(path.join(folder, 'package.json'), '{ "type": "module" }\n', { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error;

@@ -4,36 +4,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ZipFile } from 'yazl';
 import { createModules } from '../src/app.js';
 import type { ModuleView } from '../src/modules/manager.js';
 import { ModulesRepo, type ModuleLogEntry } from '../src/repos/modules.js';
 import { ADMIN_PASSWORD, ADMIN_USER, ApiClient, MEMBER_PASSWORD, MEMBER_USER, createTestContext, type TestContext } from './helpers/context.js';
 import { buildEpub } from './helpers/epub-fixture.js';
+import { IDLE, manifest, moduleZip, zip } from './helpers/module-zip.js';
 
 const EXAMPLE = fileURLToPath(new URL('../../examples/import-dossier', import.meta.url));
-
-type Entries = Array<[name: string, content: string | Buffer, mode?: number]>;
-
-function zip(entries: Entries): Promise<Buffer> {
-  const archive = new ZipFile();
-  for (const [name, content, mode] of entries) archive.addBuffer(Buffer.from(content), name, mode === undefined ? {} : { mode });
-  archive.end();
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    archive.outputStream.on('data', (chunk: Buffer) => chunks.push(chunk));
-    archive.outputStream.on('end', () => resolve(Buffer.concat(chunks)));
-    archive.outputStream.on('error', reject);
-  });
-}
-
-const manifest = (change: Record<string, unknown> = {}) =>
-  JSON.stringify({ id: 'essai', name: 'Essai', version: '1.0.0', api: 1, type: 'book-provider', ...change });
-
-const moduleZip = (code: string, change: Record<string, unknown> = {}, extra: Entries = []) =>
-  zip([['elzevir-module.json', manifest(change)], ['index.js', code], ...extra]);
-
-const IDLE = 'export default { start() {} };';
 
 /** Même longueur : l'archive reste cohérente. */
 function rename(archive: Buffer, from: string, to: string): Buffer {
@@ -166,7 +144,7 @@ describe('Modules', () => {
       ['manifeste nul', () => zip([['elzevir-module.json', 'null'], ['index.js', IDLE]])],
       ['identifiant dangereux', () => moduleZip(IDLE, { id: '../x' })],
       ['identifiant trop long', () => moduleZip(IDLE, { id: 'a'.repeat(41) })],
-      ['autre interface', () => moduleZip(IDLE, { api: 2 })],
+      ['autre interface', () => moduleZip(IDLE, { api: 3 })],
       ['autre type', () => moduleZip(IDLE, { type: 'theme' })],
       ['réglage de type inconnu', () => moduleZip(IDLE, { settings: [{ key: 'a', label: 'A', type: 'html' }] })],
       ['clés de réglage en double', () => moduleZip(IDLE, { settings: [{ key: 'a', label: 'A', type: 'text' }, { key: 'a', label: 'B', type: 'text' }] })],

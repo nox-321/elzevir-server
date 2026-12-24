@@ -20,6 +20,7 @@ const accountSchema = z
     language: z.enum(['auto', ...LANGUAGE_CODES]),
     date_format: z.enum(DATE_FORMATS),
     time_format: z.enum(TIME_FORMATS),
+    auto_next_volume: z.boolean(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
@@ -46,6 +47,7 @@ function toPublicUser(user: UserRecord, libraryMode: LibraryMode): Record<string
     language: parseLanguageChoice(user.language),
     date_format: user.date_format,
     time_format: user.time_format,
+    auto_next_volume: user.auto_next_volume === 1,
     must_change_password: user.must_change_password === 1,
     library_mode: libraryMode,
   };

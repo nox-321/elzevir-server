@@ -17,6 +17,8 @@ export interface AccountSettings {
   language: LanguageChoice;
   date_format: DateFormat;
   time_format: TimeFormat;
+  /** Marque à envoyer le tome suivant d'un livre terminé. */
+  auto_next_volume: boolean;
 }
 
 export interface UserSession extends AccountSettings {
@@ -120,6 +122,58 @@ export interface Book {
   can_share: boolean;
   can_delete: boolean;
   shelves: BookShelfRef[];
+}
+
+/** Passage surligné ou note, venus d'une liseuse. */
+export interface Highlight {
+  id: number;
+  book_id: number;
+  /** `null` pour une note posée sur une page. */
+  text: string | null;
+  note: string | null;
+  chapter: string | null;
+  page: string | null;
+  /** `AAAA-MM-JJ HH:MM:SS`, à l'heure de la liseuse. */
+  created_at: string | null;
+}
+
+export interface HighlightList {
+  total: number;
+  items: Highlight[];
+  /** Livres des citations de `items`. */
+  books: Array<{ id: number; title: string; authors: Array<{ name: string }> }>;
+  /** Livre demandé, s'il y en a un. */
+  book: { id: number; title: string } | null;
+}
+
+export interface HighlightFilter {
+  book?: number | null;
+  q?: string;
+}
+
+/** Lecture d'un jour (`AAAA-MM-JJ`, à l'heure de la liseuse). */
+export interface ReadingDay {
+  day: string;
+  seconds: number;
+  pages: number;
+}
+
+export interface BookTime {
+  /** `null` : livres absents de la bibliothèque, réunis. */
+  id: number | null;
+  title: string | null;
+  seconds: number;
+  pages: number;
+}
+
+export interface Statistics {
+  years: number[];
+  year: number;
+  /** Toutes années réunies. */
+  total_seconds: number;
+  days: ReadingDay[];
+  books: BookTime[];
+  finished: Array<{ id: number; title: string; day: string }>;
 }
 
 export interface BookHash {
@@ -338,6 +392,13 @@ function parseError(status: number, body: string): ApiError {
 /** Annonce la langue affichée, pour que le serveur traduise ses erreurs ; le compte l'emporte s'il en a choisi une. */
 function languageHeader(): { 'Accept-Language': string } {
   return { 'Accept-Language': getLanguage() };
+}
+
+function highlightQuery({ book, q }: HighlightFilter): URLSearchParams {
+  const query = new URLSearchParams();
+  if (book) query.set('book', String(book));
+  if (q) query.set('q', q);
+  return query;
 }
 
 async function requestBlob(url: string, signal?: AbortSignal): Promise<Blob> {
@@ -664,6 +725,23 @@ export const api = {
 
   forgetInventory(id: number): Promise<void> {
     return requestJson<void>(`/api/inventories/${id}`, { method: 'DELETE' });
+  },
+
+  listHighlights({ offset, limit, ...filter }: HighlightFilter & { offset?: number; limit?: number }): Promise<HighlightList> {
+    const query = highlightQuery(filter);
+    if (offset) query.set('offset', String(offset));
+    if (limit !== undefined) query.set('limit', String(limit));
+    return requestJson<HighlightList>(`/api/annotations?${query.toString()}`);
+  },
+
+  /** Fichier Markdown des citations affichées. */
+  highlightsExportUrl(filter: HighlightFilter): string {
+    return `/api/annotations/export?${highlightQuery(filter).toString()}`;
+  },
+
+  /** À défaut d'année, la plus récente qui ait des lectures. */
+  getStatistics(year?: number): Promise<Statistics> {
+    return requestJson<Statistics>(year === undefined ? '/api/statistics' : `/api/statistics?year=${year}`);
   },
 
   coverUrl(book: Pick<Book, 'id' | 'updated_at'>): string {

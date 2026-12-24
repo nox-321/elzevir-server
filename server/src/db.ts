@@ -10,7 +10,7 @@ const INIT_MIGRATION_NAME = '001_init.sql';
 
 /**
  * Migrations réunies dans `001_init.sql`. Leurs noms restent inscrits dans toute base, neuve ou existante : une base qui les
- * a toutes reçues une par une démarre sans rien rejouer. La prochaine migration s'appelle donc `015_….sql`.
+ * a toutes reçues une par une démarre sans rien rejouer. Les migrations suivantes sont donc numérotées à partir de 015.
  */
 export const INITIAL_MIGRATIONS: readonly string[] = [
   INIT_MIGRATION_NAME,

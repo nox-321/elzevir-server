@@ -1,6 +1,7 @@
 import type { BookStatus } from './api';
 import { getDateFormat, getTimeFormat, type DateFormat, type TimeFormat } from './dateFormats';
 import { getLanguage, t } from './i18n/language';
+import { parseDay } from './readingCalendar';
 
 /** « 62 % », pour une valeur de 0 à 100. */
 export function formatPercent(value: number): string {
@@ -50,6 +51,23 @@ export function formatSqlDate(raw: string, style: 'numeric' | 'long'): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return raw;
   return style === 'long' ? formatLongDate(parsed) : formatNumericDate(parsed);
+}
+
+/** Date d'une liseuse (`AAAA-MM-JJ`, heure facultative) en chiffres : déjà à l'heure du lecteur, sans conversion. */
+export function formatDeviceDay(raw: string): string {
+  return formatNumericDate(parseDay(raw));
+}
+
+/** « 12 min », « 3 h 05 ». */
+export function formatDuration(seconds: number): string {
+  if (seconds > 0 && seconds < 60) return t('duration.short');
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t('duration.minutes', { minutes });
+  return t('duration.hours', { hours: formatNumber(Math.floor(minutes / 60)), minutes: String(minutes % 60).padStart(2, '0') });
+}
+
+export function formatNumber(value: number): string {
+  return value.toLocaleString(getLanguage());
 }
 
 /** « Envoyé à la liseuse le 23/12/2026 ». */

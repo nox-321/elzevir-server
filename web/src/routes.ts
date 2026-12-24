@@ -3,6 +3,8 @@ import { t } from './i18n/language';
 export type Route =
   | { kind: 'library'; shelfId: number | null }
   | { kind: 'shelves' }
+  | { kind: 'highlights'; onlyBook: number | null }
+  | { kind: 'statistics' }
   | { kind: 'trash' }
   | { kind: 'settings' }
   | { kind: 'book'; bookId: number }
@@ -18,6 +20,8 @@ function parseId(raw: string | null | undefined): number | null {
 /** Route d'une adresse interne ; toute adresse inconnue mène à la bibliothèque. */
 export function parseRoute(pathname: string, search: string): Route {
   if (pathname === '/shelves') return { kind: 'shelves' };
+  if (pathname === '/highlights') return { kind: 'highlights', onlyBook: parseId(new URLSearchParams(search).get('book')) };
+  if (pathname === '/statistics') return { kind: 'statistics' };
   if (pathname === '/trash') return { kind: 'trash' };
   if (pathname === '/settings') return { kind: 'settings' };
   const book = /^\/books\/(\d+)(?:\/(edit|enrich))?$/.exec(pathname);
@@ -28,6 +32,10 @@ export function parseRoute(pathname: string, search: string): Route {
 
 export function libraryPath(shelfId: number | null): string {
   return shelfId === null ? '/' : `/?shelf=${shelfId}`;
+}
+
+export function highlightsPath(bookId: number | null): string {
+  return bookId === null ? '/highlights' : `/highlights?book=${bookId}`;
 }
 
 export function bookPath(bookId: number): string {
@@ -56,6 +64,10 @@ export function pageTitle(route: Route): string {
   switch (route.kind) {
     case 'shelves':
       return t('page.shelves');
+    case 'highlights':
+      return t('page.highlights');
+    case 'statistics':
+      return t('page.statistics');
     case 'trash':
       return t('page.trash');
     case 'settings':

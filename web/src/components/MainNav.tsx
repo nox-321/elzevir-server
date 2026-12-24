@@ -1,7 +1,7 @@
 import type { ComponentType, MouseEvent } from 'react';
 import { useTranslate } from '../i18n/useTranslate';
 import type { Route } from '../routes';
-import { LibraryIcon, SettingsIcon, ShelfIcon, TrashIcon, type IconProps } from './Icons';
+import { LibraryIcon, QuoteIcon, SettingsIcon, ShelfIcon, StatisticsIcon, TrashIcon, type IconProps } from './Icons';
 
 interface MainNavProps {
   route: Route;
@@ -9,7 +9,7 @@ interface MainNavProps {
 }
 
 interface NavItem {
-  kind: 'library' | 'shelves' | 'trash' | 'settings';
+  kind: 'library' | 'shelves' | 'highlights' | 'statistics' | 'trash' | 'settings';
   path: string;
   Icon: ComponentType<IconProps>;
 }
@@ -17,6 +17,9 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { kind: 'library', path: '/', Icon: LibraryIcon },
   { kind: 'shelves', path: '/shelves', Icon: ShelfIcon },
+  { kind: 'highlights', path: '/highlights', Icon: QuoteIcon },
+  { kind: 'statistics', path: '/statistics', Icon: StatisticsIcon },
+  // Masquée sous 900 px, faute de place : les réglages y mènent.
   { kind: 'trash', path: '/trash', Icon: TrashIcon },
   { kind: 'settings', path: '/settings', Icon: SettingsIcon },
 ];
@@ -44,7 +47,7 @@ export function MainNav({ route, onNavigate }: MainNavProps) {
         <a
           key={kind}
           href={path}
-          className="main-nav-link"
+          className={`main-nav-link main-nav-link--${kind}`}
           aria-current={kind !== activeKind ? undefined : inBook ? 'true' : 'page'}
           onClick={(event) => handleClick(event, path)}
         >

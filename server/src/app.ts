@@ -13,11 +13,13 @@ import { HttpError } from './lib/errors.js';
 import { RECEPTION_LIMITS, limitReception, type ReceptionLimits } from './lib/reception.js';
 import { clearOpdsRequests, listOpdsRequests } from './opds/request-log.js';
 import { createReaderPage } from './reader-page.js';
+import type { AnnotationsRepo } from './repos/annotations.js';
 import type { BackupsRepo } from './repos/backups.js';
 import type { BooksRepo } from './repos/books.js';
 import type { InventoriesRepo } from './repos/inventories.js';
 import type { ProgressRepo } from './repos/progress.js';
 import type { ShelvesRepo } from './repos/shelves.js';
+import type { StatisticsRepo } from './repos/statistics.js';
 import type { UsersRepo } from './repos/users.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBackupsRouter } from './routes/backups.js';
@@ -28,6 +30,12 @@ import { createInventoriesRouter, createInventoryRouter } from './routes/invento
 import { createKosyncRouter } from './routes/kosync.js';
 import { createOpdsRouter } from './routes/opds.js';
 import { createReadingRouter } from './routes/reading.js';
+import {
+  createAnnotationsRouter,
+  createDeviceAnnotationsRouter,
+  createDeviceStatisticsRouter,
+  createStatisticsRouter,
+} from './routes/reading-journal.js';
 import { createReceiptsRouter } from './routes/receipts.js';
 import { createShelvesRouter } from './routes/shelves.js';
 import { createTrashRouter } from './routes/trash.js';
@@ -43,6 +51,8 @@ export interface AppDeps {
   progress: ProgressRepo;
   backups: BackupsRepo;
   inventories: InventoriesRepo;
+  annotations: AnnotationsRepo;
+  statistics: StatisticsRepo;
   /** Anti-bruteforce propre à kosync, distinct de `limiter` (web et OPDS). */
   kosyncLimiter: AttemptLimiter;
   /** Enrichissement des fiches ; à défaut, service construit depuis `config`, avec le `fetch` de Node. */
@@ -57,6 +67,8 @@ export interface AppDeps {
   deviceBooksLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des accusés de réception de la liseuse. */
   receiptLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des envois de surlignages et de statistiques de la liseuse, comptés à part. */
+  journalLimiters?: { annotations: AttemptLimiter; statistics: AttemptLimiter };
   /** Durées de réception des requêtes ; à défaut, `RECEPTION_LIMITS`. */
   reception?: ReceptionLimits;
 }
@@ -75,6 +87,9 @@ const MAX_DEVICE_BOOKS = 300;
 
 /** Accusés de réception par quart d'heure et par utilisateur : un par synchronisation, deux si le précédent s'est perdu. */
 const MAX_RECEIPTS = 60;
+
+/** Envois de surlignages, et autant de statistiques, par quart d'heure et par utilisateur : 20 au plus par synchronisation. */
+const MAX_JOURNAL_UPLOADS = 120;
 
 const CONTENT_SECURITY_POLICY =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
@@ -104,7 +119,7 @@ function toHttpError(error: unknown): HttpError {
 
 /** Construit l'application et applique à la base le mode de bibliothèque de `config`. */
 export function createApp(deps: AppDeps): Express {
-  const { config, users, books, shelves, progress, inventories, sessions, limiter, kosyncLimiter } = deps;
+  const { config, users, books, shelves, progress, inventories, annotations, statistics, sessions, limiter, kosyncLimiter } = deps;
   const epub: EpubContext = { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books };
   books.setLibraryMode(config.libraryMode);
   const purgeDeps = { books, booksDir: config.booksDir, coversDir: config.coversDir };
@@ -144,12 +159,14 @@ export function createApp(deps: AppDeps): Express {
     res.json(deps.backups.listWithFiles(req.user.id));
   });
   app.use('/api/inventories', createInventoriesRouter({ inventories }));
+  app.use('/api/annotations', createAnnotationsRouter({ annotations, books, defaultLanguage: config.defaultLanguage }));
+  app.use('/api/statistics', createStatisticsRouter({ statistics }));
   app.use(
     '/api/users',
     requireAdmin,
     createUsersRouter({ users, progress, booksDir: config.booksDir, coversDir: config.coversDir }),
   );
-  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires, envois et accusés de réception de livres : sert à diagnostiquer un client (KOReader) à distance.
+  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires, envois, accusés de réception, surlignages et statistiques : sert à diagnostiquer un client (KOReader) à distance.
   app.get('/api/admin/opds-log', requireAdmin, (req, res) => {
     const raw = req.query['limit'];
     const limit = typeof raw === 'string' ? Number(raw) : 100;
@@ -180,6 +197,8 @@ export function createApp(deps: AppDeps): Express {
       config,
       users,
       inventories,
+      annotations,
+      statistics,
       limiter,
       uploadLimiter: deps.inventoryLimiter ?? new AttemptLimiter(MAX_INVENTORY_UPLOADS),
     }),
@@ -203,6 +222,26 @@ export function createApp(deps: AppDeps): Express {
       books,
       limiter,
       uploadLimiter: deps.receiptLimiter ?? new AttemptLimiter(MAX_RECEIPTS),
+    }),
+  );
+  app.use(
+    '/device/annotations',
+    createDeviceAnnotationsRouter({
+      config,
+      users,
+      annotations,
+      limiter,
+      uploadLimiter: deps.journalLimiters?.annotations ?? new AttemptLimiter(MAX_JOURNAL_UPLOADS),
+    }),
+  );
+  app.use(
+    '/device/statistics',
+    createDeviceStatisticsRouter({
+      config,
+      users,
+      statistics,
+      limiter,
+      uploadLimiter: deps.journalLimiters?.statistics ?? new AttemptLimiter(MAX_JOURNAL_UPLOADS),
     }),
   );
   app.use(createKosyncRouter({ config, users, progress, limiter: kosyncLimiter }));

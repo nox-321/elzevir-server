@@ -17,6 +17,8 @@ export interface UserRecord {
   language: string;
   date_format: DateFormat;
   time_format: TimeFormat;
+  /** 1 : le tome suivant d'un livre terminé est marqué à envoyer. */
+  auto_next_volume: number;
   /** 1 tant que le mot de passe est celui, temporaire, donné par un administrateur. */
   must_change_password: number;
   created_at: string;
@@ -53,6 +55,7 @@ export interface AccountSettings {
   language: LanguageChoice;
   date_format: DateFormat;
   time_format: TimeFormat;
+  auto_next_volume: boolean;
 }
 
 export interface NewUser {
@@ -122,10 +125,16 @@ export class UsersRepo {
     this.db
       .prepare(
         `UPDATE users SET language = COALESCE(?, language), date_format = COALESCE(?, date_format),
-                time_format = COALESCE(?, time_format)
+                time_format = COALESCE(?, time_format), auto_next_volume = COALESCE(?, auto_next_volume)
           WHERE id = ?`,
       )
-      .run(settings.language ?? null, settings.date_format ?? null, settings.time_format ?? null, id);
+      .run(
+        settings.language ?? null,
+        settings.date_format ?? null,
+        settings.time_format ?? null,
+        settings.auto_next_volume === undefined ? null : Number(settings.auto_next_volume),
+        id,
+      );
   }
 
   updateSyncKey(id: number, syncKeyMd5: string): void {

@@ -9,11 +9,13 @@ import { ConfigError, ensureDataDirs, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { backfillPartialHashes } from './epub/partial-hash-backfill.js';
 import { RECEPTION_LIMITS } from './lib/reception.js';
+import { AnnotationsRepo } from './repos/annotations.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
 import { InventoriesRepo } from './repos/inventories.js';
 import { ProgressRepo } from './repos/progress.js';
 import { ShelvesRepo } from './repos/shelves.js';
+import { StatisticsRepo } from './repos/statistics.js';
 import { UsersRepo } from './repos/users.js';
 import { startTrashPurgeScheduler } from './trash.js';
 
@@ -38,6 +40,7 @@ async function main(): Promise<void> {
   const backfill = await backfillPartialHashes({ books, booksDir: config.booksDir });
   if (backfill.updated > 0) process.stdout.write(`[kosync] Hash partiel calculé pour ${backfill.updated} livre(s).\n`);
 
+  const progress = new ProgressRepo(db);
   const app = createApp({
     config,
     users,
@@ -45,9 +48,11 @@ async function main(): Promise<void> {
     shelves,
     sessions: new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays),
     limiter: new AttemptLimiter(),
-    progress: new ProgressRepo(db),
+    progress,
     backups: new BackupsRepo(db),
     inventories: new InventoriesRepo(db),
+    annotations: new AnnotationsRepo(db),
+    statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
   });
 

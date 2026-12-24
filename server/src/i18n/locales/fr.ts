@@ -25,6 +25,7 @@ export const fr = {
   'request.invalidJson': 'Corps de requête JSON invalide.',
   'request.bodyTooLarge': 'Corps de requête trop volumineux.',
   'request.unreadable': 'Requête illisible.',
+  'request.rangeNotSatisfiable': 'Partie demandée au-delà de la fin du fichier.',
   'request.routeNotFound': 'Route introuvable.',
 
   'validation.field': 'Requête invalide — champ « {field} » : {detail}',
@@ -128,6 +129,16 @@ export const fr = {
 
   'receipt.httpsRequired': "L'accusé de réception de la liseuse exige une connexion HTTPS.",
   'receipt.tooMany': "Trop d'accusés de réception envoyés. Réessayez dans quelques minutes.",
+
+  'journal.httpsRequired': "L'envoi des citations et des statistiques exige une connexion HTTPS.",
+  'journal.tooMany': "Trop d'envois de citations ou de statistiques. Réessayez dans quelques minutes.",
+  'annotations.date': 'date attendue au format AAAA-MM-JJ HH:MM:SS.',
+  'annotations.quota': 'Nombre maximal de citations atteint ({max}).',
+  'annotations.title': 'Citations',
+  'annotations.note': 'Note :',
+  'annotations.page': 'p. {page}',
+  'statistics.day': 'jour attendu au format AAAA-MM-JJ.',
+  'statistics.quota': 'Nombre maximal de jours de lecture atteint ({max}).',
 
   'backup.httpsRequired': 'La sauvegarde des réglages exige une connexion HTTPS.',
   'backup.tooMany': 'Trop de sauvegardes. Réessayez dans quelques minutes.',

@@ -1,10 +1,11 @@
 import { useEffect, useId, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, formatError, type AccountSettings, type UserSession } from '../api';
+import { AccountSelect } from '../components/AccountSelect';
 import { AccountsPanel } from '../components/AccountsPanel';
 import { CopyField } from '../components/CopyField';
 import { DateTimePickers } from '../components/DateTimePickers';
 import { DevicesPanel } from '../components/DevicesPanel';
-import { LogOutIcon, SunIcon } from '../components/Icons';
+import { LogOutIcon, SunIcon, TrashIcon } from '../components/Icons';
 import { LanguagePicker } from '../components/LanguagePicker';
 import type { Notify } from '../components/Notice';
 import { PasswordForm } from '../components/PasswordForm';
@@ -19,6 +20,7 @@ interface SettingsScreenProps {
   notify: Notify;
   loggingOut: boolean;
   onLogout: () => void;
+  onNavigate: (path: string) => void;
   onUnauthorized: () => void;
 }
 
@@ -30,6 +32,7 @@ export function SettingsScreen({
   notify,
   loggingOut,
   onLogout,
+  onNavigate,
   onUnauthorized,
 }: SettingsScreenProps) {
   const t = useTranslate();
@@ -69,6 +72,19 @@ export function SettingsScreen({
             ))}
           </ol>
         </SettingsRow>
+
+        <AccountSelect
+          setting="auto_next_volume"
+          value={user.auto_next_volume}
+          title={t('settings.nextVolume.title')}
+          hint={t('settings.nextVolume.hint')}
+          options={[
+            { value: false, label: t('settings.nextVolume.off') },
+            { value: true, label: t('settings.nextVolume.on') },
+          ]}
+          onChange={onSettingsChange}
+          onUnauthorized={onUnauthorized}
+        />
       </SettingsSection>
 
       <SettingsSection id="settings-devices" title={t('settings.devices')}>
@@ -82,6 +98,15 @@ export function SettingsScreen({
       )}
 
       <SettingsSection title={t('settings.account')}>
+        {/* Sur petit écran, la barre de navigation n'a pas la place de la corbeille. */}
+        <div className="settings-row settings-trash">
+          <button type="button" className="settings-row-btn" onClick={() => onNavigate('/trash')}>
+            <span className="settings-row-text">
+              <span className="settings-row-title">{t('nav.trash')}</span>
+            </span>
+            <TrashIcon />
+          </button>
+        </div>
         <SettingsRow title={t('settings.password.title')} hint={t('settings.password.hint')}>
           <PasswordForm username={username} onUnauthorized={onUnauthorized} />
         </SettingsRow>

@@ -329,6 +329,90 @@ describe('Correction d’un CBZ', () => {
     }
   });
 
+  describe('reprise d’un téléchargement', () => {
+    const basic = `Basic ${Buffer.from(`${ADMIN_USER}:${ADMIN_PASSWORD}`).toString('base64')}`;
+    let id: number;
+    let addresses: string[];
+    let cookie: string;
+
+    beforeEach(async () => {
+      ({ id } = await add());
+      context.books.setSyncEnabled(context.adminId, id, true);
+      addresses = [`/opds/download/${id}.cbz`, `/api/books/${id}/file`];
+      const admin = new ApiClient(context.baseUrl);
+      await admin.login(ADMIN_USER, ADMIN_PASSWORD);
+      ({ cookie } = admin);
+    });
+
+    async function get(address: string, headers: Record<string, string>) {
+      const response = await fetch(`${context.baseUrl}${address}`, {
+        headers: { authorization: basic, cookie, 'x-forwarded-proto': 'https', 'x-elzevir-ack': '1', ...headers },
+      });
+      const data = Buffer.from(await response.arrayBuffer());
+      await new Promise((resolve) => setTimeout(resolve, 30)); // la fin de l'envoi est notée après la dernière donnée
+      return { status: response.status, data, range: response.headers.get('content-range'), etag: response.headers.get('etag'), length: response.headers.get('content-length') };
+    }
+    const received = () => context.db.prepare('SELECT hash_md5 FROM received_files').all().length;
+    const current = () => context.books.findById(context.adminId, id)!;
+
+    it('envoie la partie demandée, de part et d’autre de la fin réécrite', async () => {
+      await edit(id, { title: 'B' });
+      const bytes = bytesOf(current());
+      const etag = `"${current().file_hash_md5}"`;
+      const size = bytes.length;
+      for (const address of addresses) {
+        for (const [asked, start, end] of [
+          ['0-', 0, size], ['10-', 10, size], [`${original.length - 5}-`, original.length - 5, size], [`${original.length + 5}-`, original.length + 5, size],
+          [`${size - 1}-`, size - 1, size], ['3-9', 3, 10], ['-7', size - 7, size], [`5-${size * 2}`, 5, size],
+        ] as Array<[string, number, number]>) {
+          const part = await get(address, { range: `bytes=${asked}`, 'if-range': etag });
+          expect(part).toMatchObject({ status: 206, etag, range: `bytes ${start}-${end - 1}/${size}`, length: String(end - start) });
+          expect(part.data.equals(bytes.subarray(start, end))).toBe(true);
+        }
+      }
+    });
+
+    it('repart du début si le livre a été corrigé, et reprend si la correction est annulée', async () => {
+      const etag = `"${current().file_hash_md5}"`;
+      await edit(id, { title: 'B' });
+      for (const address of addresses) {
+        const whole = await get(address, { range: 'bytes=10-', 'if-range': etag });
+        expect(whole).toMatchObject({ status: 200, range: null, etag: `"${current().file_hash_md5}"` });
+        expect(whole.data.equals(bytesOf(current()))).toBe(true);
+      }
+      await edit(id, { title: 'Âme rouge' });
+      expect((await get(addresses[0]!, { range: 'bytes=10-', 'if-range': etag })).data.equals(original.subarray(10))).toBe(true);
+    });
+
+    it('une correction pendant la reprise n’en change pas la version', async () => {
+      const part = { start: original.length - 10, end: original.length };
+      const { stream } = await openComic(context.books, context.config.booksDir, current, () => part);
+      await edit(id, { title: 'B' });
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      expect(Buffer.concat(chunks).equals(original.subarray(part.start))).toBe(true);
+    });
+
+    it('refuse une partie hors du fichier, ignore une demande multiple ou illisible', async () => {
+      for (const address of addresses) {
+        expect(await get(address, { range: `bytes=${original.length}-` })).toMatchObject({ status: 416, range: `bytes */${original.length}` });
+        for (const range of ['bytes=0-1,4-5', 'pages=1-2', 'bytes=x']) expect((await get(address, { range })).status).toBe(200);
+      }
+    });
+
+    it('ne note la version reçue qu’une fois la fin envoyée à qui avait le début', async () => {
+      const etag = `"${current().file_hash_md5}"`;
+      await get(addresses[0]!, { range: 'bytes=0-9' });
+      await get(addresses[0]!, { range: 'bytes=10-' });
+      expect(received()).toBe(0);
+      await get(addresses[0]!, { range: 'bytes=10-', 'if-range': etag });
+      expect(received()).toBe(1);
+      expect(current().sync_enabled).toBe(true);
+      await get(addresses[0]!, { range: 'bytes=10-', 'if-range': etag, 'x-elzevir-ack': '0', 'user-agent': 'KOReader/2026.07.1' });
+      expect(current().sync_enabled).toBe(false);
+    });
+  });
+
   it('garde la progression et l’inventaire de toutes les versions, et ne recoche rien', async () => {
     const book = await add();
     const progress = new ProgressRepo(context.db);

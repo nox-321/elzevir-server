@@ -3,7 +3,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { MAX_ENTRIES } from '../cbz/archive.js';
 import { countPages, openPage } from '../cbz/pages.js';
-import { openComic } from '../cbz/stream.js';
+import { comicHeaders, completesFile, openComic, requestedPart } from '../cbz/stream.js';
 import { FORMATS } from '../formats.js';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
@@ -70,14 +70,15 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
     if (book.format === 'cbz') {
       res.set(headers);
       if (req.method === 'HEAD') {
-        res.set({ 'Content-Length': String(book.file_size), ETag: `"${book.file_hash_md5}"` }).end();
+        res.set(comicHeaders(book, null)).end();
         return;
       }
-      const comic = await openComic(books, booksDir, findBook);
-      res.set({ 'Content-Length': String(comic.book.file_size), ETag: `"${comic.book.file_hash_md5}"` });
+      const comic = await openComic(books, booksDir, findBook, (current) => requestedPart(req, res, current));
+      res.status(comic.part ? 206 : 200).set(comicHeaders(comic.book, comic.part));
       pipeline(comic.stream, res, (error) => {
-        if (!error) markReceived(comic.book.file_hash_md5);
-        else if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[livres] Envoi du livre #${id} interrompu :`, error);
+        if (!error) {
+          if (completesFile(req, comic.book, comic.part)) markReceived(comic.book.file_hash_md5);
+        } else if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[livres] Envoi du livre #${id} interrompu :`, error);
       });
       return;
     }

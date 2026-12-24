@@ -13,11 +13,13 @@ import { ensureDataDirs, loadConfig, type Config } from '../../src/config.js';
 import { openDatabase, type Db } from '../../src/db.js';
 import { md5String } from '../../src/epub/hash.js';
 import type { EpubContext } from '../../src/epub/types.js';
+import { AnnotationsRepo } from '../../src/repos/annotations.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
 import { ProgressRepo } from '../../src/repos/progress.js';
 import { ShelvesRepo } from '../../src/repos/shelves.js';
+import { StatisticsRepo } from '../../src/repos/statistics.js';
 import { UsersRepo } from '../../src/repos/users.js';
 
 export const ADMIN_USER = 'admin';
@@ -66,6 +68,7 @@ export async function createTestContext(envOverrides: Record<string, string> = {
   const shelves = new ShelvesRepo(db);
   const sessions = new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays);
   const limiter = new AttemptLimiter();
+  const progress = new ProgressRepo(db);
   const app = createApp({
     config,
     users,
@@ -73,9 +76,11 @@ export async function createTestContext(envOverrides: Record<string, string> = {
     shelves,
     sessions,
     limiter,
-    progress: new ProgressRepo(db),
+    progress,
     backups: new BackupsRepo(db),
     inventories: new InventoriesRepo(db),
+    annotations: new AnnotationsRepo(db),
+    statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
   });
   const server: Server = await new Promise((resolve) => {

@@ -10,6 +10,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
+- **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar and books finished. Private to each account.
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries with book-by-book sharing, or one common library.

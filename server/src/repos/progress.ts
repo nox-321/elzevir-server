@@ -2,6 +2,7 @@ import type { Db } from '../db.js';
 import { msg } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { LIBRARY, VISIBLE_ENTRY } from './library.js';
+import { flagNextVolume } from './next-volume.js';
 
 /** Nombre maximal de documents suivis par utilisateur. */
 export const MAX_DOCUMENTS_PER_USER = 5_000;
@@ -163,7 +164,7 @@ export class ProgressRepo {
         )
         .run(entry.percentage, JSON.stringify(entry.locator), entry.updated_at, bookId, userId);
       if (changes === 0) return false;
-      this.advanceStatus(userId, bookId, entry.percentage);
+      if (this.advanceStatus(userId, bookId, entry.percentage) === 'read') flagNextVolume(this.db, userId, bookId);
       return true;
     });
     return run();
@@ -252,17 +253,22 @@ export class ProgressRepo {
         )
         .run(userId, entry.document, entry.progress, entry.percentage, entry.device, entry.device_id, entry.updated_at);
       const bookId = this.findBookId(userId, entry.document);
-      if (bookId !== undefined) this.advanceStatus(userId, bookId, entry.percentage);
+      if (bookId !== undefined && this.advanceStatus(userId, bookId, entry.percentage) === 'read') flagNextVolume(this.db, userId, bookId);
     });
     run();
   }
 
-  /** Aligne l'état de livres fraîchement ajoutés, ou repris d'un autre compte, sur la progression de `userId`, s'il en a une. */
+  /**
+   * Aligne l'état de livres fraîchement ajoutés, ou repris d'un autre compte, sur la progression de `userId`, s'il en a une.
+   * Ils ont été lus auparavant : leur tome suivant n'est pas marqué.
+   */
   alignStatuses(userId: number, bookIds: number[]): void {
     const run = this.db.transaction((): void => {
       for (const bookId of bookIds) {
         const latest = this.latestForBook(userId, bookId);
-        if (latest) this.advanceStatus(userId, bookId, latest.percentage);
+        if (latest && this.advanceStatus(userId, bookId, latest.percentage) === 'read') {
+          this.db.prepare('UPDATE library_entries SET finished_at = ? WHERE id = ? AND user_id = ?').run(latest.updated_at, bookId, userId);
+        }
       }
     });
     run();
@@ -287,15 +293,18 @@ export class ProgressRepo {
    * L'état n'avance que dans un sens et `archived` n'est jamais modifié. `updated_at` n'est volontairement pas touché :
    * il alimente `updated` et `Last-Modified` côté OPDS, alors que le fichier n'a pas changé. La source « kosync »
    * veut dire « automatique » : le lecteur web l'utilise aussi (la contrainte de la table n'admet pas d'autre valeur).
+   * Retourne le nouvel état, `null` s'il n'a pas changé.
    */
-  private advanceStatus(userId: number, bookId: number, percentage: number): void {
-    if (percentage < READING_THRESHOLD) return;
-    const [next, from] = percentage >= READ_THRESHOLD ? ['read', "'to_read', 'reading'"] : ['reading', "'to_read'"];
-    this.db
+  private advanceStatus(userId: number, bookId: number, percentage: number): 'reading' | 'read' | null {
+    if (percentage < READING_THRESHOLD) return null;
+    const next = percentage >= READ_THRESHOLD ? 'read' : 'reading';
+    const from = next === 'read' ? "'to_read', 'reading'" : "'to_read'";
+    const { changes } = this.db
       .prepare(
         `UPDATE library_entries SET status = ?, status_source = 'kosync'
           WHERE ${VISIBLE_ENTRY} AND status IN (${from})`,
       )
       .run(next, bookId, userId);
+    return changes > 0 ? next : null;
   }
 }

@@ -41,15 +41,62 @@ describe('Inventaire de la liseuse', () => {
 
   it('reconnaît les livres du compte, puis remplace l’inventaire', async () => {
     const unknown = 'a'.repeat(32);
-    expect(await send([hash, hash.toUpperCase(), unknown])).toEqual({ status: 200, body: { received: 2, matched: 1, unknown: 1, unknown_books: [unknown], removed_books: [] } });
+    expect(await send([hash, hash.toUpperCase(), unknown])).toEqual({ status: 200, body: { received: 2, matched: 1, unknown: 1, unknown_books: [unknown], removed_books: [], book_ids: { [hash]: bookId } } });
     expect(await titles(admin, 'present')).toEqual([bookId]);
-    expect((await send([])).body).toEqual({ received: 0, matched: 0, unknown: 0, unknown_books: [], removed_books: [] });
+    expect((await send([])).body).toEqual({ received: 0, matched: 0, unknown: 0, unknown_books: [], removed_books: [], book_ids: {} });
     expect(await titles(admin, 'present')).toEqual([]);
     expect(await titles(admin, 'absent')).toEqual([bookId]);
   });
 
   it('ne reconnaît rien du livre privé d’un autre compte', async () => {
-    expect((await send([hash], MEMBER_USER, MEMBER_PASSWORD)).body).toEqual({ received: 1, matched: 0, unknown: 1, unknown_books: [hash], removed_books: [] });
+    expect((await send([hash], MEMBER_USER, MEMBER_PASSWORD)).body).toEqual({ received: 1, matched: 0, unknown: 1, unknown_books: [hash], removed_books: [], book_ids: {} });
+  });
+
+  it('rattache chaque version d’un livre à l’identifiant de son adresse de téléchargement', async () => {
+    const id = ((await admin.upload(await buildEpub({ title: 'Avant', chapterText: 'ids' }), 'v.epub')).body as { id: number }).id;
+    const versions = () =>
+      context.db
+        .prepare<[number], { partial_md5: string }>(
+          'SELECT h.partial_md5 FROM document_hashes h JOIN library_entries e ON e.book_id = h.book_id WHERE e.id = ? ORDER BY h.rowid',
+        )
+        .all(id)
+        .map((row) => row.partial_md5);
+    expect((await admin.request('PATCH', `/api/books/${id}`, { json: { title: 'Après' } })).status).toBe(200);
+    await admin.request('PATCH', `/api/books/${id}/sync`, { json: { enabled: true } });
+    const [before, after] = versions();
+    expect(after).not.toBe(before);
+    expect((await send([before, after, hash])).body).toMatchObject({ book_ids: { [before!]: id, [after!]: id, [hash]: bookId } });
+    const feed = await fetch(`${context.baseUrl}/opds/recent`, {
+      headers: { authorization: `Basic ${Buffer.from(`${ADMIN_USER}:${ADMIN_PASSWORD}`).toString('base64')}`, 'x-forwarded-proto': 'https' },
+    });
+    expect(await feed.text()).toContain(`/opds/download/${id}.epub`);
+    expect((await send([before, after], MEMBER_USER, MEMBER_PASSWORD)).body).toMatchObject({ matched: 0, book_ids: {} });
+
+    await admin.request('DELETE', `/api/books/${id}`);
+    expect((await send([before, after])).body).toMatchObject({ book_ids: {} });
+  });
+
+  it('donne à chaque compte son propre identifiant', async () => {
+    const id = ((await admin.upload(await buildEpub({ title: 'Partagé', chapterText: 'part' }), 's.epub')).body as { id: number }).id;
+    const shared = context.db
+      .prepare<[number], { partial_md5: string }>('SELECT h.partial_md5 FROM document_hashes h JOIN library_entries e ON e.book_id = h.book_id WHERE e.id = ?')
+      .get(id)!.partial_md5;
+    await admin.request('PATCH', `/api/books/${id}/share`, { json: { shared: true } });
+    const list = (await member.request('GET', '/api/books')).body as { items: Array<{ id: number; title: string }> };
+    const own = list.items.find((book) => book.title === 'Partagé');
+    expect(own).toBeDefined();
+    expect(own!.id).not.toBe(id);
+    expect((await send([shared])).body).toMatchObject({ book_ids: { [shared]: id } });
+    expect((await send([shared], MEMBER_USER, MEMBER_PASSWORD)).body).toMatchObject({ book_ids: { [shared]: own!.id } });
+  });
+
+  it('n’attribue pas une empreinte commune à deux livres', async () => {
+    const second = ((await admin.upload(await buildEpub({ title: 'Jumeau', chapterText: 'jumeau' }), 'j.epub')).body as { id: number }).id;
+    context.db
+      .prepare('UPDATE document_hashes SET partial_md5 = ? WHERE book_id = (SELECT book_id FROM library_entries WHERE id = ?)')
+      .run(hash, second);
+    expect((await send([hash])).body).toEqual({ received: 1, matched: 1, unknown: 0, unknown_books: [], removed_books: [], book_ids: {} });
+    await admin.request('DELETE', `/api/books/${second}`);
   });
 
   it('ne change pas l’envoi à la liseuse', async () => {

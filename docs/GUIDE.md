@@ -26,14 +26,18 @@ The web interface is available in French and English; more languages can be adde
 - **Comics in the web reader**: one page at a time, fetched from the server as you read, so the whole file is never downloaded. Fit to width or height, left to right or right to left (from `ComicInfo.xml`, or chosen for each book in that browser), next page loaded ahead. Turn pages with a tap on either side, a swipe, the keyboard or the page slider.
 - View of your **e-reader backups**.
 - **On the e-reader**: marker, filter and book details show which books are actually on each e-reader, as of its last inventory.
+- **Highlights**: the passages you highlight and the notes you take on the e-reader, by book, with search and Markdown export; the first ones also appear in the book's details.
+- **Statistics**: time read, calendar of reading days, time per book and books finished, year by year, as measured by the e-reader.
 
 ### E-reader
 
 - **OPDS 1.2** catalog: recent additions, series, authors, states.
-- **Send to e-reader**: flagged books are downloaded at the next sync, then unflagged.
+- **Send to e-reader**: flagged books are downloaded at the next sync, then unflagged. An interrupted comic (CBZ) resumes where it stopped, unless it was corrected in the meantime (companion plugin 1.2.1 or later).
+- **Next volume, automatically** (off by default, per account: Settings → E-reader): when you finish a book in a series, on the e-reader, in the web reader or by hand, the next volume is flagged for the e-reader. Nothing happens if it is missing (after volume 2, volume 4 is not sent instead of 3), already started, finished or archived, or already on one of your e-readers. This is done once per finished book: if you unflag the next volume, it stays unflagged.
 - **Progress sync** (kosync): the e-reader reports its position and Elzevir derives the book's state. The web reader picks it up; web positions are not sent to the e-reader, except for comics (CBZ), whose pages are plain numbers: KOReader then offers to go to the page you reached in the browser, according to its own sync settings.
 - **Settings backups**: stores the KOReader settings sent by the [companion plugin](#companion-plugin), without passwords.
 - **Inventory**: the companion plugin reports which books are on the e-reader, as fingerprints only (no title or file name). Nothing is sent or deleted as a result.
+- **Highlights and reading time**: sent by the companion plugin (1.2.1 or later) at each sync, one way: nothing changes on the e-reader. Removing a highlight there removes it here; removing the book does not. Several e-readers do not erase each other. Only you can see them, even for a shared book.
 - **Books sent from the e-reader**: EPUB (100 MB at most) and CBZ (300 MB) files missing from the library can be added from the e-reader, one by one, on request. CBZ files need version 1.2.0 of the companion plugin. A book you deleted from the library does not come back this way.
 
 ### Limitations
@@ -44,6 +48,8 @@ The web interface is available in French and English; more languages can be adde
 - A CBZ is refused if it holds more than 5,000 files, more than 1 GB once unpacked, an encrypted file, or mostly files other than JPEG, PNG, WebP and GIF images.
 - Books imported before duplicate detection and corrected since may not be recognized, and are then stored twice.
 - The inventory dates from the e-reader's last report. A file changed outside Elzevir is not recognized; nor is an original file uploaded before this was tracked, until it is sent again.
+- Reading time comes from KOReader's own statistics: nothing if they are disabled, and reading in the browser is not counted. Books finished before this feature existed are dated from their last reading day.
+- On a phone, the trash is reached from the settings.
 - DRM-protected books (including LCP) do not open in the web reader.
 - Nothing is sent to the My Vivlio cloud.
 
@@ -54,7 +60,7 @@ cp .env.example .env    # set ADMIN_PASSWORD (12 characters minimum)
 docker compose up -d
 ```
 
-In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory and books sent from the e-reader require it. Step by step: [`INSTALL.md`](INSTALL.md); in more depth, in French: [`DEPLOY.md`](DEPLOY.md).
+In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory, highlights, statistics and books sent from the e-reader require it. Step by step: [`INSTALL.md`](INSTALL.md); in more depth, in French: [`DEPLOY.md`](DEPLOY.md).
 
 | Variable | Purpose |
 |---|---|
@@ -94,9 +100,9 @@ Any e-reader running KOReader works with its built-in OPDS and "Progress sync" p
 
 ### Companion plugin
 
-[**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, and the inventory of the books on the e-reader. Installation is described in its repository.
+[**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, the inventory of the books on the e-reader, and your highlights and reading time. Installation is described in its repository.
 
-It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/received` and `/device/books`: see [`COMPANION.md`](COMPANION.md).
+It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received` and `/device/books`: see [`COMPANION.md`](COMPANION.md).
 
 ## Development
 
@@ -116,7 +122,7 @@ npm run typecheck
 - [`DEPLOY.md`](DEPLOY.md) (French): deployment with Dokploy, in detail.
 - [`COMPANION.md`](COMPANION.md): what the server provides to the KOReader plugin.
 - [`TRANSLATING.md`](TRANSLATING.md): adding a language.
-- [`docs/`](./): the `SPEC-*.md` files (French), one per feature, written before development. They describe the intent at that time; the code is authoritative. The migrations 001 to 014 they mention are now merged into `001_init.sql`: **the next migration is `015_….sql`**.
+- [`docs/`](./): the `SPEC-*.md` files (French), one per feature, written before development. They describe the intent at that time; the code is authoritative. The migrations 001 to 014 they mention are now merged into `001_init.sql`: **number a new migration after the last one in `server/src/migrations/`** (015 at least), and never change one that has been released.
 
 ## License
 

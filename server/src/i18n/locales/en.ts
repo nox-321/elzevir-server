@@ -24,6 +24,7 @@ export const en: Messages = {
   'request.invalidJson': 'Invalid JSON request body.',
   'request.bodyTooLarge': 'Request body too large.',
   'request.unreadable': 'Unreadable request.',
+  'request.rangeNotSatisfiable': 'Requested range is past the end of the file.',
   'request.routeNotFound': 'Route not found.',
 
   'validation.field': 'Invalid request — field “{field}”: {detail}',
@@ -127,6 +128,16 @@ export const en: Messages = {
 
   'receipt.httpsRequired': 'Confirming received books requires an HTTPS connection.',
   'receipt.tooMany': 'Too many confirmations sent. Try again in a few minutes.',
+
+  'journal.httpsRequired': 'Sending highlights and statistics requires an HTTPS connection.',
+  'journal.tooMany': 'Too many highlights or statistics sent. Try again in a few minutes.',
+  'annotations.date': 'date expected as YYYY-MM-DD HH:MM:SS.',
+  'annotations.quota': 'Maximum number of highlights reached ({max}).',
+  'annotations.title': 'Highlights',
+  'annotations.note': 'Note:',
+  'annotations.page': 'p. {page}',
+  'statistics.day': 'day expected as YYYY-MM-DD.',
+  'statistics.quota': 'Maximum number of reading days reached ({max}).',
 
   'backup.httpsRequired': 'Backing up settings requires an HTTPS connection.',
   'backup.tooMany': 'Too many backups. Try again in a few minutes.',

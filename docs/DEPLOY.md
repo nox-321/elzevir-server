@@ -63,7 +63,7 @@ Ils se gèrent dans **Réglages → Comptes** (administrateurs) :
   Si la liseuse est perdue, générer aussi une nouvelle clé (Réglages → Clé de synchronisation).
 - **Supprimer** : les livres que personne d'autre ne détient, corbeille comprise, sont **repris** par
   l'administrateur (défaut) ou **effacés** avec leurs fichiers ; les autres restent à leurs détenteurs. Étagères, progression,
-  sauvegardes et inventaires de liseuse disparaissent dans les deux cas. Irréversible : faire une sauvegarde du volume avant (§8).
+  sauvegardes, inventaires, citations et statistiques de liseuse disparaissent dans les deux cas. Irréversible : faire une sauvegarde du volume avant (§8).
 
 Un livre repris garde son partage : il reste visible chez les autres. Un livre effacé l'est pour tous les comptes.
 
@@ -260,8 +260,8 @@ chemin indiqué dans les journaux). Seule la base est copiée, pas les livres : 
 ### Bases antérieures à la publication du dépôt
 
 `001_init.sql` réunit les migrations 001 à 014 d'avant la publication. Une base qui les a **toutes** reçues démarre telle
-quelle : rien n'est rejoué, aucune copie n'est faite. **La prochaine migration s'appelle `015_….sql`** ; les numéros
-inférieurs sont pris.
+quelle : rien n'est rejoué, aucune copie n'est faite. **Une nouvelle migration prend le numéro qui suit
+le dernier fichier de `server/src/migrations/`** (015 au moins) ; une migration publiée ne change plus.
 
 Une base plus ancienne est **refusée au démarrage**, sans être modifiée (« Base … trop ancienne ») : cette version ne sait plus
 la mettre à jour. Il faut d'abord l'ouvrir avec la dernière version qui avait les quatorze migrations. Pour vérifier avant de

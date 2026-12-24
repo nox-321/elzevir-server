@@ -4,6 +4,7 @@ import { HttpError } from '../lib/errors.js';
 import type { CoverExtension } from '../epub/cover.js';
 import type { Author } from '../epub/types.js';
 import { CONCERNED, KNOWN_HASH, LIBRARY, NOW_MS, ON_DEVICE, VISIBLE_ENTRY, type LibraryMode } from './library.js';
+import { flagNextVolume } from './next-volume.js';
 import { findRemoval, liftRemovals, liftRestored, rememberFile, rememberRemovals, rememberRights, type ReceivedFile } from './removals.js';
 
 export const BOOK_STATUSES = ['to_read', 'reading', 'read', 'archived'] as const;
@@ -989,10 +990,16 @@ export class BooksRepo {
   }
 
   setStatus(ownerId: number, id: number, status: BookStatus): BookRecord | undefined {
-    const result = this.db
-      .prepare(`UPDATE library_entries SET status = ?, status_source = 'manual', updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
-      .run(status, id, ownerId);
-    return result.changes > 0 ? this.findById(ownerId, id) : undefined;
+    const run = this.db.transaction((): BookRecord | undefined => {
+      const previous = this.findById(ownerId, id)?.status;
+      if (previous === undefined) return undefined;
+      this.db
+        .prepare(`UPDATE library_entries SET status = ?, status_source = 'manual', updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
+        .run(status, id, ownerId);
+      if (status === 'read' && previous !== 'read') flagNextVolume(this.db, ownerId, id);
+      return this.findById(ownerId, id);
+    });
+    return run.immediate();
   }
 
   setSyncEnabled(ownerId: number, id: number, enabled: boolean): boolean {

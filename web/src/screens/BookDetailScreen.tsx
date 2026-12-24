@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookStatus } from '../api';
 import { deviceKey, deviceLabel } from '../backups';
+import { BookHighlights } from '../components/BookHighlights';
 import { BookCover } from '../components/BookCover';
 import { ConfirmActions } from '../components/ConfirmActions';
 import { BackIcon, ChevronIcon, DeviceCheckIcon, DeviceIcon, MoreIcon, PencilIcon, ReadingIcon, SearchIcon, ShareIcon, TrashIcon } from '../components/Icons';
@@ -19,11 +20,12 @@ interface BookDetailScreenProps {
   onEdit: () => void;
   onEnrich: () => void;
   onTrashed: (book: Book) => void;
+  onNavigate: (path: string) => void;
   notify: Notify;
   onUnauthorized: () => void;
 }
 
-export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, notify, onUnauthorized }: BookDetailScreenProps) {
+export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, onNavigate, notify, onUnauthorized }: BookDetailScreenProps) {
   const t = useTranslate();
   const { book, setBook, error: loadError, reload } = useBookDetail(bookId, onUnauthorized);
   const [error, setError] = useState<string | null>(null);
@@ -308,6 +310,8 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
                 <p>{book.description}</p>
               </section>
             )}
+
+            <BookHighlights bookId={book.id} onNavigate={onNavigate} />
           </div>
         </div>
       )}

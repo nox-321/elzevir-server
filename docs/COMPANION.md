@@ -15,17 +15,40 @@
 | `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin. For a CBZ, `GET` returns the web reader's position when it is the latest (`device`: `Web`, `device_id`: `elzevir-web`, `progress`: page number) |
 | `POST /device/backups`, `GET /device/backups`, `GET /device/backups/:id` | HTTP Basic (account password) | settings backup and restore |
 | `PUT /device/inventory` | HTTP Basic (account password) | list of the books actually on the e-reader |
+| `PUT /device/annotations` | HTTP Basic (account password) | highlights and notes taken on the e-reader |
+| `PUT /device/statistics` | HTTP Basic (account password) | reading time per book and per day |
 | `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
 | `POST /device/books` | HTTP Basic (account password) | sending a book from the e-reader to the library |
 
-The catalog, kosync, the backups, the inventory, the confirmations and the sent books require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
+The catalog, kosync, the backups, the inventory, the highlights, the statistics, the confirmations and the sent books require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
 
 ## Flagged books
 
 - The catalog only contains books flagged "Send to e-reader".
+- With "Next volume, automatically" (account setting), finishing a book also flags the next one of its series. The plugin has nothing to do: the book is in the catalog at the next sync.
 - KOReader's sync needs an acquisition feed: `/opds/recent`, not the root `/opds/`, which is a navigation feed.
 - **With the header `X-Elzevir-Ack: 1`** on the download, the flag stays until the plugin confirms the book ([below](#confirming-received-books)).
 - **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the flag is cleared once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+
+## Corrected books
+
+A correction changes the title in the catalog, hence the name KOReader gives the file, but not the identifier in the download address. Elzevir does not rename its own files. The plugin (1.2.1) uses that identifier, and `book_ids` in the [inventory](#inventory) response, to replace the file already on the e-reader instead of adding a second one.
+
+**An identifier alone does not prove anything**: a reinstalled server gives the same ones to other books. The plugin therefore only replaces a file whose contents are the same. This relies on what a correction changes: in an EPUB, the OPF file; in a CBZ, `ComicInfo.xml`. **If a correction ever changes another entry of the archive, the plugin has to change too**, otherwise duplicates come back.
+
+Full rules: [`SPEC-DOUBLON.md`](SPEC-DOUBLON.md) (French).
+
+## Resuming comics
+
+A CBZ, at `/opds/download/:id.cbz` (and `/api/books/:id/file`), can be downloaded in part:
+
+- The response to a full download carries `Accept-Ranges: bytes` and `ETag`, the MD5 of the whole file in quotes: it identifies the version.
+- To resume, send `Range: bytes=<start>-` **and** `If-Range: <that ETag>`. `206` with `Content-Range`: the rest of the same version. `200`: the whole file, from the beginning, because the book was corrected in the meantime. A correction made during a transfer does not affect it.
+- `416`: the requested start is past the end of the file. A request for several ranges gets the whole file.
+- A partial download that reaches the end counts as a full one, for the flag and for recognizing the file later, only if it started at 0 or carried `If-Range`.
+- An older server ignores `Range` and answers `200` without `Accept-Ranges`. EPUBs in the catalog are always sent whole.
+
+The plugin (1.2.1) checks the MD5 of a resumed file before adding it to the library, so **the `ETag` has to remain the MD5 of the file**. Full rules: [`SPEC-1.2.1-NOUVEAUTES.md`](SPEC-1.2.1-NOUVEAUTES.md) (French), §1.
 
 ## Confirming received books
 
@@ -106,9 +129,11 @@ Any other `format` is refused. The server keeps the last 10 backups per e-reader
 - `books`: KOReader's partial MD5 of each file (`util.partialMD5`), the same fingerprint as for reading progress. All versions of a corrected CBZ usually share it, since a correction only changes the end of the file. No file name or title is sent. 5,000 entries and 1 MB at most; duplicates are ignored; an empty list means an empty e-reader.
 - `device`, `device_id`, `name`, `model`: the same values as for backups (see [above](#identifying-the-e-reader)).
 - Each request **replaces** the previous inventory of that e-reader for that account. The server keeps 20 e-readers per account; beyond that, the one that has not sent anything for the longest time is forgotten.
-- Response: `200` with `{ "received": 12, "matched": 10, "unknown": 2, "unknown_books": ["…"], "removed_books": ["…"] }`, counted in distinct fingerprints.
+- Response: `200` with `{ "received": 12, "matched": 10, "unknown": 2, "unknown_books": ["…"], "removed_books": ["…"], "book_ids": { "…": 12 } }`, counted in distinct fingerprints.
 - `unknown_books`: the unknown fingerprints, in lower case, **except books this account deleted** (trash or purged). It can therefore be shorter than `unknown`. These are the books worth offering to send. A server older than `POST /device/books` leaves it out.
 - `removed_books`: the received fingerprints, in lower case, of books this account deleted, no longer sees, and may bring back with `force=1` ([below](#sending-books)). Never offer them unasked. In a common library, only whoever added the book and the administrators get them. A server that does not know `force` leaves the field out.
+- `book_ids`: for the recognized fingerprints, in lower case, the identifier of the book **for this account**: the number in its download address, `/opds/download/12.epub`. Every known version of a book gives the same identifier. A fingerprint shared by several books is left out, though it is not in `unknown_books` either. An older server leaves the field out.
+- `annotations`, `statistics`: only when the request has a `device_id`. For each fingerprint this e-reader has already sent highlights or reading time for, the `state` it gave with them ([below](#highlights-and-reading-time)). An older server leaves both fields out: send nothing.
 
 | Status | Meaning |
 |---|---|
@@ -119,6 +144,61 @@ Any other `format` is refused. The server keeps the last 10 backups per e-reader
 | `429` | too many failed logins, or more than 60 inventories in 15 minutes (`Retry-After` gives the delay in seconds) |
 
 Fingerprints are matched each time they are read, against every version of the books the account can see: a book added later is recognized without a new inventory. A version that existed before the book reached the account counts as unknown, unless that account downloaded or uploaded it. The file as it was before Elzevir rewrote it is recognized too, for the accounts that uploaded it, and its reading progress is attached to the book. The inventory changes nothing else: no book is flagged, sent or deleted. Full rules: [`SPEC-INVENTAIRE.md`](SPEC-INVENTAIRE.md) (French).
+
+## Highlights and reading time
+
+Sent after the inventory, whose response tells what the server already has. Each book comes with a `state`, an MD5 chosen by the plugin that changes whenever the content does: **only send the books whose `state` differs**. The server never interprets it. Full rules: [`SPEC-1.2.1-NOUVEAUTES.md`](SPEC-1.2.1-NOUVEAUTES.md) §3 and §4 (French).
+
+`PUT /device/annotations`:
+
+```json
+{
+  "format": 1,
+  "device_id": "0123456789abcdef0123456789abcdef",
+  "books": [
+    {
+      "book": "fedcba9876543210fedcba9876543210",
+      "state": "00112233445566778899aabbccddeeff",
+      "annotations": [
+        { "text": "Highlighted passage", "note": "My note", "chapter": "Two", "page": "31", "created_at": "2026-03-01 21:00:00" }
+      ]
+    }
+  ]
+}
+```
+
+- `book`: the file's partial MD5. Send one entry per book, all its copies on the e-reader together.
+- `annotations`: all those of the book, in reading order. They **replace** what this e-reader sent before for this book, under any of its versions; an empty list deletes them. Highlights from other e-readers are kept; the same passage with the same note is shown once.
+- Every field of an annotation may be missing or `null`; one with neither `text` nor `note` is dropped. `created_at` is the e-reader's local time and is shown as is.
+- Response: `200` with `{ "received": 1, "ignored": [] }`. `ignored` lists the fingerprints the account does not know, or that belong to several books.
+- A book that leaves the e-reader's inventory keeps its highlights. If it comes back, they follow the e-reader again, except those it no longer has.
+
+`PUT /device/statistics`:
+
+```json
+{
+  "format": 1,
+  "device_id": "0123456789abcdef0123456789abcdef",
+  "books": [
+    { "book": "fedcba9876543210fedcba9876543210", "state": "00112233445566778899aabbccddeeff", "days": [["2026-03-01", 1840, 32]] }
+  ]
+}
+```
+
+- `days`: day in the e-reader's local time, seconds read, pages read. A day already received is **replaced**, never added up. A stored day missing from the list is deleted if it falls between the first and last day sent, and kept otherwise: resetting the statistics on the e-reader does not erase the past.
+- Unknown fingerprints are kept too, and counted together as books not in the library.
+- Days before 2007 or in the future (wrong clock) are ignored without an error.
+- When two e-readers report the same book on the same day, the longer reading counts, since KOReader can sync its statistics between devices.
+- Response: `200` with `{ "received": 1 }`.
+
+| Limit | Value |
+|---|---|
+| Request | 4 MB, 1,000 books; 120 requests of each kind in 15 minutes |
+| Book | 5,000 annotations; 10,000 days |
+| Text | `text` and `note` 20,000 characters, `chapter` 500, `page` 20 |
+| Account | 50,000 annotations; 200,000 days, 20,000 books |
+
+Errors are those of the inventory, plus `403` when the account is over its limit. Both are private: never shown to another account, even for a shared book.
 
 ## Sending books
 

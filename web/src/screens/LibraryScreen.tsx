@@ -379,7 +379,8 @@ export function LibraryScreen({
     void withBook(book.id, async () => {
       patchBook(book.id, await api.updateBookStatus(book.id, status));
       notify('info', t('book.statusChanged', { status: t(`status.${status}`) }));
-      if (statusFilter) void loadBooksRef.current();
+      // Un livre terminé peut avoir fait marquer le tome suivant.
+      if (statusFilter || (status === 'read' && book.series)) void loadBooksRef.current();
     });
   }
 

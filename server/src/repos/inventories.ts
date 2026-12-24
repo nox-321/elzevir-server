@@ -1,4 +1,5 @@
 import type { Db } from '../db.js';
+import { AnnotationsRepo } from './annotations.js';
 import { identifyDevice, pruneDevices, type DeviceIdentity, type DeviceInfo } from './devices.js';
 import { recognizedFiles } from './library.js';
 import { listReturnable } from './removals.js';
@@ -26,6 +27,8 @@ export type ReceivedInventory = InventorySummary & {
   unknownBooks: string[];
   /** Livres supprimés que ce compte peut faire revenir. */
   removedBooks: string[];
+  /** Empreinte → identifiant du livre de ce compte, celui de son adresse de téléchargement. Une empreinte commune à plusieurs livres n'y est pas. */
+  bookIds: Record<string, number>;
 };
 
 /** Liseuse où un livre a été vu, à la date de son dernier inventaire. */
@@ -64,6 +67,7 @@ export class InventoriesRepo {
       this.db.prepare('DELETE FROM device_inventory_books WHERE inventory_id = ?').run(row.id);
       const insert = this.db.prepare('INSERT OR IGNORE INTO device_inventory_books (inventory_id, partial_md5) VALUES (?, ?)');
       for (const hash of partialHashes) insert.run(row.id, hash);
+      if (identity) new AnnotationsRepo(this.db).detachMissing(userId, identity.device_id.toLowerCase(), row.id);
       this.db
         .prepare(
           `DELETE FROM device_inventories WHERE id IN (
@@ -73,9 +77,28 @@ export class InventoriesRepo {
       pruneDevices(this.db, userId);
       const summary = this.list(userId).find(({ id }) => id === row.id);
       if (!summary) throw new Error('Inventaire introuvable après écriture.');
-      return { ...summary, unknownBooks: this.listUnknown(userId, row.id), removedBooks: listReturnable(this.db, userId, row.id) };
+      return {
+        ...summary,
+        unknownBooks: this.listUnknown(userId, row.id),
+        removedBooks: listReturnable(this.db, userId, row.id),
+        bookIds: this.identify(userId, row.id),
+      };
     });
     return run.immediate();
+  }
+
+  private identify(userId: number, inventoryId: number): Record<string, number> {
+    const rows = this.db
+      .prepare<{ userId: number; inventoryId: number }, { partial_md5: string; id: number }>(
+        `WITH recognized AS MATERIALIZED (
+           SELECT partial_md5, MIN(id) AS id FROM (${recognizedFiles('b.user_id = @userId')})
+            GROUP BY partial_md5 HAVING COUNT(DISTINCT id) = 1)
+         SELECT i.partial_md5, r.id FROM device_inventory_books i JOIN recognized r ON r.partial_md5 = i.partial_md5
+          WHERE i.inventory_id = @inventoryId
+          ORDER BY i.partial_md5`,
+      )
+      .all({ userId, inventoryId });
+    return Object.fromEntries(rows.map((row) => [row.partial_md5, row.id]));
   }
 
   private listUnknown(userId: number, inventoryId: number): string[] {

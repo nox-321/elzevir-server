@@ -5,7 +5,7 @@ import type { Readable } from 'node:stream';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { basicUsername, createBasicAuth } from '../auth/basic.js';
 import type { AttemptLimiter } from '../auth/bruteforce.js';
-import { openComic } from '../cbz/stream.js';
+import { comicHeaders, completesFile, openComic, requestedPart, type Part } from '../cbz/stream.js';
 import type { Config } from '../config.js';
 import { FORMATS } from '../formats.js';
 import type { LanguageCode } from '../i18n/languages.js';
@@ -145,7 +145,7 @@ function streamFile(req: Request, res: Response, next: NextFunction, filePath: s
   else send(res, next, createReadStream(filePath));
 }
 
-function send(res: Response, next: NextFunction, stream: Readable): void {
+function send(res: Response, next: NextFunction, stream: Readable, status = 200): void {
   stream.on('error', (error) => {
     if (!res.headersSent) next(error);
     else res.destroy(error);
@@ -153,7 +153,7 @@ function send(res: Response, next: NextFunction, stream: Readable): void {
   res.on('close', () => {
     if (!stream.destroyed) stream.destroy();
   });
-  res.status(200);
+  res.status(status);
   stream.pipe(res);
 }
 
@@ -386,8 +386,9 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
     if (!fileStat.isFile()) throw new HttpError(404, 'book.fileNotFound');
 
     let comic: Readable | undefined;
+    let part: Part | null = null;
     if (book.format === 'cbz' && req.method === 'GET') {
-      ({ book, stream: comic } = await openComic(books, config.booksDir, findBook));
+      ({ book, part, stream: comic } = await openComic(books, config.booksDir, findBook, (current) => requestedPart(req, res, current)));
       // Client parti pendant l'attente d'une écriture : rien ne lirait ce flux, ni ne le fermerait.
       if (res.destroyed) {
         comic.destroy();
@@ -399,6 +400,7 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
     res.setHeader('Content-Type', FORMATS[book.format].mime);
     res.setHeader('Content-Length', String(book.file_size));
     res.setHeader('ETag', `"${book.file_hash_md5}"`);
+    if (book.format === 'cbz') res.set(comicHeaders(book, part));
     res.setHeader('Last-Modified', toHttpDate(book.updated_at));
     res.setHeader('Content-Disposition', `attachment; filename="${safeAttachmentFilename(book.file_path)}"`);
     res.setHeader('Cache-Control', 'private, must-revalidate');
@@ -407,7 +409,7 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
       // passe inaperçue. Le module Elzevir annonce donc qu'il confirmera (`/device/received`) : le livre reste marqué d'ici là.
       const willConfirm = req.get('x-elzevir-ack') === '1';
       res.on('finish', () => {
-        if (res.statusCode !== 200) return;
+        if ((res.statusCode !== 200 && res.statusCode !== 206) || !completesFile(req, book, part)) return;
         try {
           books.markReceived(owner, hash);
           if (isKoreader(req) && !willConfirm) books.markSent(owner, id);
@@ -416,7 +418,7 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
         }
       });
     }
-    if (comic) send(res, next, comic);
+    if (comic) send(res, next, comic, part ? 206 : 200);
     else streamFile(req, res, next, filePath);
   };
 

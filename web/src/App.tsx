@@ -10,11 +10,13 @@ import { bookPath, editPath, enrichPath, libraryPath, pageTitle, parseRoute, typ
 import { BookDetailScreen } from './screens/BookDetailScreen';
 import { BookEditScreen } from './screens/BookEditScreen';
 import { EnrichScreen } from './screens/EnrichScreen';
+import { HighlightsScreen } from './screens/HighlightsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { PasswordChangeScreen } from './screens/PasswordChangeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShelvesScreen } from './screens/ShelvesScreen';
+import { StatisticsScreen } from './screens/StatisticsScreen';
 import { TrashScreen } from './screens/TrashScreen';
 
 /** Écran affiché et ce qui le recouvre, toujours lus depuis l'historique du navigateur. */
@@ -305,6 +307,7 @@ export function App() {
             onEdit={() => navigateToEdit(route.bookId)}
             onEnrich={() => navigateToEnrich(route.bookId)}
             onTrashed={handleTrashed}
+            onNavigate={navigate}
             notify={notify}
             onUnauthorized={handleUnauthorized}
           />
@@ -324,6 +327,10 @@ export function App() {
           />
         ) : route.kind === 'shelves' ? (
           <ShelvesScreen onOpenShelf={navigateToShelf} notify={notify} onUnauthorized={handleUnauthorized} />
+        ) : route.kind === 'highlights' ? (
+          <HighlightsScreen key={route.onlyBook} bookId={route.onlyBook} onNavigate={navigate} onUnauthorized={handleUnauthorized} />
+        ) : route.kind === 'statistics' ? (
+          <StatisticsScreen onNavigate={navigate} onUnauthorized={handleUnauthorized} />
         ) : route.kind === 'trash' ? (
           <TrashScreen
             role={user.role}
@@ -337,6 +344,7 @@ export function App() {
             notify={notify}
             loggingOut={loggingOut}
             onLogout={() => void handleLogout()}
+            onNavigate={navigate}
             onUnauthorized={handleUnauthorized}
           />
         ) : (

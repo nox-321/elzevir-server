@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { parseWith } from '../lib/validate.js';
+import type { AnnotationsRepo } from '../repos/annotations.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
+import type { StatisticsRepo } from '../repos/statistics.js';
 import { userId } from './books.js';
 import { countUpload, currentUserId, createDeviceRouter, deviceFields, readIdentity, requireJson, type DeviceRouterDeps } from './device.js';
 
@@ -18,10 +20,12 @@ const inventorySchema = z.strictObject({
 
 export interface InventoryRouterDeps extends DeviceRouterDeps {
   inventories: InventoriesRepo;
+  annotations: AnnotationsRepo;
+  statistics: StatisticsRepo;
 }
 
 /** Livres réellement présents sur une liseuse, sous `/device/inventory`. */
-export function createInventoryRouter({ inventories, ...deps }: InventoryRouterDeps): Router {
+export function createInventoryRouter({ inventories, annotations, statistics, ...deps }: InventoryRouterDeps): Router {
   return createDeviceRouter(deps, 'inventory.httpsRequired', (router) => {
     router.put(
       '/',
@@ -34,8 +38,20 @@ export function createInventoryRouter({ inventories, ...deps }: InventoryRouterD
         const owner = currentUserId(req, deps.users);
         const hashes = new Set(books.map((hash) => hash.toLowerCase()));
         const inventory = inventories.replace(owner, device, identity, hashes, Math.floor(Date.now() / 1000));
-        const { matched, unknown, unknownBooks, removedBooks } = inventory;
-        res.json({ received: hashes.size, matched, unknown, unknown_books: unknownBooks, removed_books: removedBooks });
+        const { matched, unknown, unknownBooks, removedBooks, bookIds } = inventory;
+        res.json({
+          received: hashes.size,
+          matched,
+          unknown,
+          unknown_books: unknownBooks,
+          removed_books: removedBooks,
+          book_ids: bookIds,
+          // Ce que le serveur a déjà de cette liseuse : elle n'envoie que le reste.
+          ...(identity && {
+            annotations: annotations.states(owner, identity.device_id.toLowerCase()),
+            statistics: statistics.states(owner, identity.device_id.toLowerCase()),
+          }),
+        });
       },
     );
   });

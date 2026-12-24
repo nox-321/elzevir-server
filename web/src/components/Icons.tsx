@@ -261,3 +261,30 @@ export function TextSizeIcon({ size = 18, className }: IconProps) {
     </svg>
   );
 }
+
+export function QuoteIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M10 7H5v6h5V7Zm0 6c0 2.5-1.2 4-3.5 4.5" />
+      <path d="M19 7h-5v6h5V7Zm0 6c0 2.5-1.2 4-3.5 4.5" />
+    </svg>
+  );
+}
+
+export function StatisticsIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M4 20h16" />
+      <path d="M7 16v-4M12 16V5M17 16V9" />
+    </svg>
+  );
+}
+
+export function DownloadIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5" />
+      <path d="M5 19.5h14" />
+    </svg>
+  );
+}

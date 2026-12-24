@@ -46,7 +46,7 @@ export function AccountSelect<Key extends keyof AccountSettings>({
   }, [saving]);
 
   async function handleChange(raw: string) {
-    const next = options.find((option) => option.value === raw)?.value;
+    const next = options.find((option) => String(option.value) === raw)?.value;
     if (next === undefined) return;
     const change = { [setting]: next } as Partial<AccountSettings>;
     setPending(next);
@@ -77,12 +77,12 @@ export function AccountSelect<Key extends keyof AccountSettings>({
           ref={selectRef}
           id={selectId}
           aria-describedby={hintId}
-          value={pending ?? value}
+          value={String(pending ?? value)}
           disabled={saving}
           onChange={(event) => void handleChange(event.target.value)}
         >
           {options.map((option) => (
-            <option key={option.value} value={option.value} lang={option.lang}>
+            <option key={String(option.value)} value={String(option.value)} lang={option.lang}>
               {option.label}
             </option>
           ))}

@@ -1,7 +1,8 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 /**
- * Journal circulaire des requêtes des liseuses (OPDS, kosync, sauvegardes, inventaires, envois et accusés de réception de livres).
+ * Journal circulaire des requêtes des liseuses (OPDS, kosync, sauvegardes, inventaires, envois et accusés de réception de livres)
+ * et des fournisseurs de livres.
  *
  * Deux sorties :
  *  1. une ligne compacte sur stdout, visible dans les logs du conteneur (Dokploy) ;
@@ -9,7 +10,8 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
  *     pour diagnostiquer un client (KOReader) sans accès aux logs du serveur.
  *
  * Aucun mot de passe n'est journalisé : uniquement le nom d'utilisateur tenté
- * (Basic ou `x-auth-user`), jamais `x-auth-key`.
+ * (Basic ou `x-auth-user`), jamais `x-auth-key`. Un jeton d'envoi placé par erreur dans
+ * l'adresse ou un en-tête est masqué.
  */
 
 export interface OpdsRequestEntry {
@@ -56,13 +58,26 @@ export function failureReason(status: number): string | null {
   }
 }
 
-export function recordOpdsRequest(entry: OpdsRequestEntry): void {
+const TOKEN = /elz_[\w-]+/gi;
+
+function maskToken<Value extends string | null>(value: Value): Value {
+  return (value?.replace(TOKEN, 'elz_…') ?? value) as Value;
+}
+
+export function recordOpdsRequest(received: OpdsRequestEntry): void {
+  const entry: OpdsRequestEntry = {
+    ...received,
+    path: maskToken(received.path),
+    query: maskToken(received.query),
+    username: maskToken(received.username),
+    userAgent: maskToken(received.userAgent),
+  };
   entries.push(entry);
   if (entries.length > MAX_ENTRIES) {
     entries.splice(0, entries.length - MAX_ENTRIES);
   }
   const query = entry.query ? `?${entry.query}` : '';
-  const source = /^\/(opds|device)(\/|$)/i.exec(entry.path)?.[1]?.toLowerCase() ?? 'kosync';
+  const source = /^\/(opds|device|provider)(\/|$)/i.exec(entry.path)?.[1]?.toLowerCase() ?? 'kosync';
   process.stdout.write(
     `[${source}] ${entry.status} ${entry.method} ${entry.path}${query} ` +
       `user=${entry.username ?? '-'} entries=${entry.entries ?? '-'} ` +

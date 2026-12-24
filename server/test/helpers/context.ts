@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Express } from 'express';
-import { createApp } from '../../src/app.js';
+import { createApp, createModules, type AppDeps } from '../../src/app.js';
 import { AttemptLimiter } from '../../src/auth/bruteforce.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { SessionService } from '../../src/auth/session.js';
@@ -17,7 +17,10 @@ import { AnnotationsRepo } from '../../src/repos/annotations.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
+import type { ModuleManager, ModuleTimings } from '../../src/modules/manager.js';
+import { ModulesRepo } from '../../src/repos/modules.js';
 import { ProgressRepo } from '../../src/repos/progress.js';
+import { ProviderTokensRepo } from '../../src/repos/provider-tokens.js';
 import { ShelvesRepo } from '../../src/repos/shelves.js';
 import { StatisticsRepo } from '../../src/repos/statistics.js';
 import { UsersRepo } from '../../src/repos/users.js';
@@ -36,6 +39,7 @@ export interface TestContext {
   sessions: SessionService;
   limiter: AttemptLimiter;
   epub: EpubContext;
+  modules: ModuleManager;
   app: Express;
   adminId: number;
   memberId: number;
@@ -44,7 +48,10 @@ export interface TestContext {
 }
 
 /** Instance complète (base SQLite sur fichier temporaire, serveur HTTP sur un port libre). */
-export async function createTestContext(envOverrides: Record<string, string> = {}): Promise<TestContext> {
+export async function createTestContext(
+  envOverrides: Record<string, string> = {},
+  { moduleTimings, ...overrides }: Partial<AppDeps> & { moduleTimings?: Partial<ModuleTimings> } = {},
+): Promise<TestContext> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'elzevir-test-'));
   const config = loadConfig({
     DATA_DIR: dataDir,
@@ -69,6 +76,7 @@ export async function createTestContext(envOverrides: Record<string, string> = {
   const sessions = new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays);
   const limiter = new AttemptLimiter();
   const progress = new ProgressRepo(db);
+  const modules = createModules({ config, users, books, progress }, new ModulesRepo(db), moduleTimings);
   const app = createApp({
     config,
     users,
@@ -82,6 +90,9 @@ export async function createTestContext(envOverrides: Record<string, string> = {
     annotations: new AnnotationsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
+    modules,
+    providerTokens: new ProviderTokensRepo(db),
+    ...overrides,
   });
   const server: Server = await new Promise((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -95,12 +106,14 @@ export async function createTestContext(envOverrides: Record<string, string> = {
     shelves,
     sessions,
     limiter,
+    modules,
     app,
     adminId,
     memberId: member.id,
     epub: { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books },
     baseUrl: `http://127.0.0.1:${port}`,
     close: async () => {
+      await modules.shutdown();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       db.close();
       rmSync(dataDir, { recursive: true, force: true });

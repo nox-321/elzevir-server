@@ -2416,6 +2416,83 @@ button.book-title-btn:hover .book-title {
   accent-color: var(--accent);
 }
 
+/* Jetons d'envoi et modules */
+
+.token-list,
+.module-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.token-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.token-list .settings-row-text {
+  flex: 1 1 12rem;
+}
+
+.token-list .confirm-actions {
+  flex-basis: 100%;
+}
+
+.module-problem {
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+}
+
+.module-detail {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.module-erase {
+  align-self: flex-start;
+}
+
+.module-file {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.module-log {
+  max-height: 20rem;
+  overflow-y: auto;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.module-log li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.module-log li + li {
+  border-top: 1px solid var(--border);
+}
+
+.settings-version {
+  text-align: center;
+}
+
 /* Sauvegardes de la liseuse */
 
 .backup-message {

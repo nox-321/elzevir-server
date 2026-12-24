@@ -1,0 +1,10 @@
+{
+  "id": "import-dossier",
+  "name": "Import depuis un dossier",
+  "version": "1.0.0",
+  "api": 1,
+  "type": "book-provider",
+  "settings": [
+    { "key": "path", "label": "Dossier à surveiller (chemin absolu sur le serveur)", "type": "text", "required": true }
+  ]
+}

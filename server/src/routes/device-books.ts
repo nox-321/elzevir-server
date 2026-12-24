@@ -1,14 +1,12 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import type { Router } from 'express';
 import { ingestBook } from '../epub/ingest.js';
 import type { EpubContext } from '../epub/types.js';
 import { removeQuiet } from '../lib/atomic.js';
 import { HttpError } from '../lib/errors.js';
 import { AlreadyInLibraryError } from '../repos/books.js';
 import type { ProgressRepo } from '../repos/progress.js';
-import { createBookUpload } from './books.js';
+import { createBookUpload, refuseUnreadableForm } from './books.js';
 import { countUpload, createDeviceRouter, currentUserId, refuseBrowser, type DeviceRouterDeps } from './device.js';
-
-const UNREADABLE_FORM = /^(Unexpected end of (form|file)|Malformed part header|Multipart: Boundary not found|Request (aborted|closed))$/;
 
 export interface DeviceBooksRouterDeps extends DeviceRouterDeps {
   epub: EpubContext;
@@ -49,10 +47,6 @@ export function createDeviceBooksRouter({ epub, progress, ...deps }: DeviceBooks
       },
     );
 
-    // Formulaire tronqué ou envoi interrompu : multer transmet l'erreur brute, sans code, qui deviendrait une erreur 500.
-    router.use((error: unknown, _req: Request, _res: Response, next: NextFunction) => {
-      const unreadable = error instanceof Error && UNREADABLE_FORM.test(error.message);
-      next(unreadable ? new HttpError(400, 'request.unreadable') : error);
-    });
+    router.use(refuseUnreadableForm);
   });
 }

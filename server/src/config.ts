@@ -16,6 +16,10 @@ export interface Config {
   tmpDir: string;
   booksDir: string;
   coversDir: string;
+  /** Code et données des modules installés. */
+  modulesDir: string;
+  /** Autorise l'installation et le chargement de modules : du code exécuté dans le serveur (défaut : false). */
+  modulesEnabled: boolean;
   databasePath: string;
   adminUser: string | null;
   adminPassword: string | null;
@@ -100,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, webDirCandidate?: string): Co
     tmpDir: path.join(dataDir, 'tmp'),
     booksDir: path.join(dataDir, 'books'),
     coversDir: path.join(dataDir, 'covers'),
+    modulesDir: path.join(dataDir, 'modules'),
+    modulesEnabled: parseBoolean('MODULES_ENABLED', env['MODULES_ENABLED'], false),
     databasePath: path.join(dataDir, 'elzevir.db'),
     adminUser: emptyToNull(env['ADMIN_USER']?.trim()),
     adminPassword: emptyToNull(env['ADMIN_PASSWORD']),

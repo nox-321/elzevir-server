@@ -30,6 +30,8 @@ export interface UserSession extends AccountSettings {
   must_change_password: boolean;
   /** Réglage du serveur. */
   library_mode: LibraryMode;
+  /** Absente d'un serveur plus ancien que la page. */
+  server_version?: string;
 }
 
 /** Compte vu par un administrateur. */
@@ -53,6 +55,46 @@ export interface AccountWithPassword extends Account {
 
 /** Sort des livres d'un compte supprimé : repris par l'administrateur, ou effacés. */
 export type BookDisposal = 'transfer' | 'delete';
+
+/** Jeton d'envoi, sans sa valeur. Dates en secondes (epoch). */
+export interface ProviderToken {
+  id: number;
+  name: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export type ModuleProblem = 'crashed' | 'start_failed' | 'incomplete';
+
+/** Module installé sur le serveur. Dates en secondes (epoch). */
+export interface ServerModule {
+  id: string;
+  name: string;
+  version: string;
+  state: 'running' | 'failed' | 'disabled';
+  problem: { code: ModuleProblem; detail: string | null } | null;
+  /** Compte qui reçoit les livres ; `null` s'il a été supprimé. */
+  user_id: number | null;
+  /** `value` est `null` pour un secret, que le serveur ne renvoie jamais. */
+  settings: Array<{ key: string; label: string; type: 'text' | 'secret'; required: boolean; value: string | null; is_set: boolean }>;
+  last_run: { at: number; ok: boolean } | null;
+  installed_at: number;
+}
+
+export interface ModuleChange {
+  enabled?: boolean;
+  user_id?: number;
+  /** Seuls ces réglages changent ; un texte vide efface la valeur. */
+  settings?: Record<string, string>;
+}
+
+export interface ModuleLogEntry {
+  id: number;
+  logged_at: number;
+  /** Évènement constaté par le serveur ; `null` : message du module. */
+  code: 'started' | 'stopped' | 'task_failed' | ModuleProblem | null;
+  message: string;
+}
 
 export interface Author {
   name: string;
@@ -500,6 +542,52 @@ export const api = {
 
   deleteAccount(id: number, books: BookDisposal): Promise<void> {
     return requestJson<void>(`/api/users/${id}?books=${books}`, { method: 'DELETE' });
+  },
+
+  listProviderTokens(): Promise<ProviderToken[]> {
+    return requestJson<ProviderToken[]>('/api/provider-tokens');
+  },
+
+  createProviderToken(name: string): Promise<ProviderToken & { token: string }> {
+    return requestJson<ProviderToken & { token: string }>('/api/provider-tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  revokeProviderToken(id: number): Promise<void> {
+    return requestJson<void>(`/api/provider-tokens/${id}`, { method: 'DELETE' });
+  },
+
+  /** `enabled` : modules autorisés sur ce serveur. */
+  listModules(): Promise<{ enabled: boolean; modules: ServerModule[] }> {
+    return requestJson<{ enabled: boolean; modules: ServerModule[] }>('/api/modules');
+  },
+
+  /** Installe un module, ou met à jour celui qui a le même identifiant. */
+  installModule(file: File, password: string): Promise<ServerModule & { previous_version: string | null }> {
+    const form = new FormData();
+    form.append('password', password);
+    form.append('file', file);
+    return requestJson<ServerModule & { previous_version: string | null }>('/api/modules', { method: 'POST', body: form });
+  },
+
+  updateModule(id: string, change: ModuleChange): Promise<ServerModule> {
+    return requestJson<ServerModule>(`/api/modules/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+  },
+
+  uninstallModule(id: string): Promise<void> {
+    return requestJson<void>(`/api/modules/${id}`, { method: 'DELETE' });
+  },
+
+  /** Le plus récent d'abord. */
+  listModuleLog(id: string): Promise<ModuleLogEntry[]> {
+    return requestJson<ModuleLogEntry[]>(`/api/modules/${id}/log`);
   },
 
   listBooks(params: BookListParams = {}): Promise<BookListResponse> {

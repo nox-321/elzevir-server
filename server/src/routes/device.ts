@@ -1,4 +1,4 @@
-import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { Router, type ErrorRequestHandler, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { basicUsername, createBasicAuth } from '../auth/basic.js';
 import type { AttemptLimiter } from '../auth/bruteforce.js';
@@ -47,15 +47,17 @@ export function createDeviceRouter(
     throw new HttpError(404, 'request.routeNotFound');
   });
 
-  // Encodage inconnu, envoi interrompu, URL mal encodée : le gestionnaire commun en ferait une erreur 500.
-  router.use((error: unknown, _req: Request, _res: Response, next: NextFunction) => {
-    const { status, type } = error as { status?: number; type?: string };
-    const known = error instanceof HttpError || type === 'entity.parse.failed' || type === 'entity.too.large';
-    next(!known && status !== undefined && status >= 400 && status < 500 ? new HttpError(status, 'request.unreadable') : error);
-  });
+  router.use(refuseUnreadable);
 
   return router;
 }
+
+/** Encodage inconnu, envoi interrompu, URL mal encodée : le gestionnaire commun en ferait une erreur 500. */
+export const refuseUnreadable: ErrorRequestHandler = (error: unknown, _req, _res, next) => {
+  const { status, type } = error as { status?: number; type?: string };
+  const known = error instanceof HttpError || type === 'entity.parse.failed' || type === 'entity.too.large';
+  next(!known && status !== undefined && status >= 400 && status < 500 ? new HttpError(status, 'request.unreadable') : error);
+};
 
 /** Compte chaque envoi, même refusé ensuite, avant d'en lire le corps. */
 export function countUpload(uploadLimiter: AttemptLimiter, tooMany: PlainKey): RequestHandler {
@@ -107,10 +109,14 @@ export const requireJson: RequestHandler = (req, _res, next) => {
  * Pour une route qui reçoit un formulaire : un navigateur qui a gardé le mot de passe du catalogue le joindrait à celui
  * d'un autre site, mais il annonce toujours l'origine d'un envoi. KOReader n'en a pas.
  */
-export const refuseBrowser: RequestHandler = (req, res, next) => {
-  if (req.get('origin') !== undefined) {
-    res.locals['failureReason'] = 'browser';
-    throw new HttpError(403, 'device.browserRefused');
-  }
-  next();
-};
+export function refuseOrigin(text: PlainKey): RequestHandler {
+  return (req, res, next) => {
+    if (req.get('origin') !== undefined) {
+      res.locals['failureReason'] = 'browser';
+      throw new HttpError(403, text);
+    }
+    next();
+  };
+}
+
+export const refuseBrowser = refuseOrigin('device.browserRefused');

@@ -40,6 +40,12 @@ The web interface is available in French and English; more languages can be adde
 - **Highlights and reading time**: sent by the companion plugin (1.2.1 or later) at each sync, one way: nothing changes on the e-reader. Removing a highlight there removes it here; removing the book does not. Several e-readers do not erase each other. Only you can see them, even for a shared book.
 - **Books sent from the e-reader**: EPUB (100 MB at most) and CBZ (300 MB) files missing from the library can be added from the e-reader, one by one, on request. CBZ files need version 1.2.0 of the companion plugin. A book you deleted from the library does not come back this way.
 
+### Books from other programs
+
+- **[Provider API](PROVIDER-API.md)**: a script or another application adds books with an upload token, created in Settings → Sending books. A token can do nothing else and can be revoked at any time.
+- **[Modules](MODULES.md)** (off by default, `MODULES_ENABLED=true`): programs installed by an administrator as zip files, which run inside the server and add books by themselves. They have no isolation: only install those whose code you know.
+- A book you deleted for good does not come back either way.
+
 ### Limitations
 
 - EPUB (100 MB at most) and CBZ (300 MB) only, no format conversion. A CBR (RAR) has to be converted to CBZ first.
@@ -69,6 +75,7 @@ In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory, hi
 | `TRUST_PROXY` | number of proxies in front of the app (1 behind Traefik) |
 | `DEFAULT_LANGUAGE` | `fr` (default) or `en`: OPDS catalog and e-reader messages, for accounts whose language is set to automatic |
 | `LIBRARY_MODE` | `private` (default): separate libraries, sharing book by book. `shared`: one library for all accounts. See [Sharing](#sharing) |
+| `MODULES_ENABLED` | `false` (default) or `true`: allows [modules](MODULES.md), code that runs inside the server |
 | `GOOGLE_BOOKS_API_KEY` | optional; without it, only Open Library is queried |
 
 `ADMIN_USER` and `ADMIN_PASSWORD` are only read while the database has no account: changing or deleting that account later is never undone by a restart.
@@ -116,11 +123,15 @@ npm test
 npm run typecheck
 ```
 
+The version shown at the bottom of Settings comes from `server/package.json`. It is the version of the companion plugin released along with it: change it in all three `package.json` files at each release, then run `npm install --package-lock-only`.
+
 ## Documentation
 
 - [`INSTALL.md`](INSTALL.md): installing, backing up and updating the server.
 - [`DEPLOY.md`](DEPLOY.md) (French): deployment with Dokploy, in detail.
 - [`COMPANION.md`](COMPANION.md): what the server provides to the KOReader plugin.
+- [`PROVIDER-API.md`](PROVIDER-API.md): sending a book from another program.
+- [`MODULES.md`](MODULES.md): installing and writing modules.
 - [`TRANSLATING.md`](TRANSLATING.md): adding a language.
 - [`docs/`](./): the `SPEC-*.md` files (French), one per feature, written before development. They describe the intent at that time; the code is authoritative. The migrations 001 to 014 they mention are now merged into `001_init.sql`: **number a new migration after the last one in `server/src/migrations/`** (015 at least), and never change one that has been released.
 

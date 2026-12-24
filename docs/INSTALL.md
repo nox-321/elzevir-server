@@ -45,6 +45,8 @@ curl http://localhost:3000/api/health    # {"state":"OK"}
 
 The logs are in French. `Compte administrateur « admin » créé.` confirms that the account exists. If the password is missing or too weak, the server says so and does not start.
 
+[Modules](MODULES.md) are off unless you set `MODULES_ENABLED=true`. They run inside the server without isolation: leave them off if you do not use any.
+
 ## 2. HTTPS
 
 The proxy has to:

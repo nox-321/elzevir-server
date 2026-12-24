@@ -2,18 +2,21 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { AttemptLimiter } from './auth/bruteforce.js';
 import { SessionService } from './auth/session.js';
-import { createApp } from './app.js';
+import { createApp, createModules } from './app.js';
 import { bootstrapAdmin } from './bootstrap.js';
 import { undoInterruptedWrites } from './cbz/edit.js';
 import { ConfigError, ensureDataDirs, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { backfillPartialHashes } from './epub/partial-hash-backfill.js';
 import { RECEPTION_LIMITS } from './lib/reception.js';
+import { SERVER_VERSION } from './lib/version.js';
 import { AnnotationsRepo } from './repos/annotations.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
 import { InventoriesRepo } from './repos/inventories.js';
+import { ModulesRepo } from './repos/modules.js';
 import { ProgressRepo } from './repos/progress.js';
+import { ProviderTokensRepo } from './repos/provider-tokens.js';
 import { ShelvesRepo } from './repos/shelves.js';
 import { StatisticsRepo } from './repos/statistics.js';
 import { UsersRepo } from './repos/users.js';
@@ -41,6 +44,7 @@ async function main(): Promise<void> {
   if (backfill.updated > 0) process.stdout.write(`[kosync] Hash partiel calculé pour ${backfill.updated} livre(s).\n`);
 
   const progress = new ProgressRepo(db);
+  const modules = createModules({ config, users, books, progress }, new ModulesRepo(db));
   const app = createApp({
     config,
     users,
@@ -54,6 +58,8 @@ async function main(): Promise<void> {
     annotations: new AnnotationsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
+    modules,
+    providerTokens: new ProviderTokensRepo(db),
   });
 
   // Après `createApp`, qui applique le mode de bibliothèque : la purge en dépend.
@@ -63,17 +69,37 @@ async function main(): Promise<void> {
   );
 
   const server = app.listen(config.port, () => {
-    process.stdout.write(`Elzevir écoute sur le port ${config.port} (données : ${config.dataDir}).\n`);
+    process.stdout.write(`Elzevir ${SERVER_VERSION} écoute sur le port ${config.port} (données : ${config.dataDir}).\n`);
+    // Une fois la bibliothèque accessible : un module lent ou en échec ne la retarde pas.
+    modules.startAll().catch((error: unknown) => console.error('[modules] Démarrage impossible :', error));
   });
 
   // Plafond commun, qui doit laisser passer les envois de livres ; `limitReception` garde 5 minutes aux autres requêtes.
   server.requestTimeout = RECEPTION_LIMITS.uploadMs + RECEPTION_LIMITS.requestMs;
 
+  if (modules.enabled) {
+    // Erreur que personne n'a traitée. Le serveur s'arrête, comme sans ce gestionnaire, après avoir désactivé le module fautif.
+    process.on('uncaughtException', (error) => {
+      console.error(error);
+      try {
+        modules.blame(error);
+      } finally {
+        process.exit(1);
+      }
+    });
+  }
+
+  let stopping = false;
   const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
     clearInterval(purgeTimer);
+    const modulesStopped = modules.shutdown().catch((error: unknown) => console.error('[modules] Arrêt :', error));
     server.close(() => {
-      db.close();
-      process.exit(0);
+      void modulesStopped.then(() => {
+        db.close();
+        process.exit(0);
+      });
     });
   };
   process.on('SIGTERM', shutdown);

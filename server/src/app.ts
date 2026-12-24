@@ -5,19 +5,23 @@ import { AttemptLimiter } from './auth/bruteforce.js';
 import { requireAdmin, type SessionService } from './auth/session.js';
 import type { Config } from './config.js';
 import { EnrichService } from './enrich/service.js';
+import { depositBook } from './epub/deposit.js';
 import type { EpubContext } from './epub/types.js';
 import { maxMegabytes } from './formats.js';
 import { errorLanguage } from './i18n/request.js';
 import { msg } from './i18n/text.js';
 import { HttpError } from './lib/errors.js';
 import { RECEPTION_LIMITS, limitReception, type ReceptionLimits } from './lib/reception.js';
+import { ModuleManager, type ModuleTimings } from './modules/manager.js';
 import { clearOpdsRequests, listOpdsRequests } from './opds/request-log.js';
 import { createReaderPage } from './reader-page.js';
 import type { AnnotationsRepo } from './repos/annotations.js';
 import type { BackupsRepo } from './repos/backups.js';
 import type { BooksRepo } from './repos/books.js';
 import type { InventoriesRepo } from './repos/inventories.js';
+import type { ModulesRepo } from './repos/modules.js';
 import type { ProgressRepo } from './repos/progress.js';
+import type { ProviderTokensRepo } from './repos/provider-tokens.js';
 import type { ShelvesRepo } from './repos/shelves.js';
 import type { StatisticsRepo } from './repos/statistics.js';
 import type { UsersRepo } from './repos/users.js';
@@ -28,7 +32,10 @@ import { createDeviceBooksRouter } from './routes/device-books.js';
 import { createEnrichRouter } from './routes/enrich.js';
 import { createInventoriesRouter, createInventoryRouter } from './routes/inventories.js';
 import { createKosyncRouter } from './routes/kosync.js';
+import { createModulesRouter } from './routes/modules.js';
 import { createOpdsRouter } from './routes/opds.js';
+import { createProviderTokensRouter } from './routes/provider-tokens.js';
+import { createProviderRouter } from './routes/provider.js';
 import { createReadingRouter } from './routes/reading.js';
 import {
   createAnnotationsRouter,
@@ -53,6 +60,9 @@ export interface AppDeps {
   inventories: InventoriesRepo;
   annotations: AnnotationsRepo;
   statistics: StatisticsRepo;
+  /** Modules installés, voir `createModules`. */
+  modules: ModuleManager;
+  providerTokens: ProviderTokensRepo;
   /** Anti-bruteforce propre à kosync, distinct de `limiter` (web et OPDS). */
   kosyncLimiter: AttemptLimiter;
   /** Enrichissement des fiches ; à défaut, service construit depuis `config`, avec le `fetch` de Node. */
@@ -69,6 +79,8 @@ export interface AppDeps {
   receiptLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des envois de surlignages et de statistiques de la liseuse, comptés à part. */
   journalLimiters?: { annotations: AttemptLimiter; statistics: AttemptLimiter };
+  /** Échecs d'authentification des fournisseurs, par adresse, et livres qu'ils envoient, par utilisateur. */
+  providerLimiters?: { failures: AttemptLimiter; uploads: AttemptLimiter };
   /** Durées de réception des requêtes ; à défaut, `RECEPTION_LIMITS`. */
   reception?: ReceptionLimits;
 }
@@ -84,6 +96,9 @@ const MAX_INVENTORY_UPLOADS = 60;
 
 /** Livres envoyés par la liseuse par quart d'heure et par utilisateur. */
 const MAX_DEVICE_BOOKS = 300;
+
+/** Livres envoyés avec un jeton par quart d'heure et par utilisateur, refus compris. */
+const MAX_PROVIDER_BOOKS = 300;
 
 /** Accusés de réception par quart d'heure et par utilisateur : un par synchronisation, deux si le précédent s'est perdu. */
 const MAX_RECEIPTS = 60;
@@ -117,10 +132,24 @@ function toHttpError(error: unknown): HttpError {
   return new HttpError(500, 'request.internalError');
 }
 
+function bookFiles(config: Config, books: BooksRepo): EpubContext {
+  return { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books };
+}
+
+/** Gestionnaire de modules, dont les dépôts suivent le même import que `POST /provider/v1/books`. Ne démarre rien. */
+export function createModules(
+  { config, users, books, progress }: Pick<AppDeps, 'config' | 'users' | 'books' | 'progress'>,
+  repo: ModulesRepo,
+  timings?: Partial<ModuleTimings>,
+): ModuleManager {
+  const deposit = { epub: bookFiles(config, books), progress };
+  return new ModuleManager({ config, repo, users, deposit: (book) => depositBook(deposit, book), ...(timings ? { timings } : {}) });
+}
+
 /** Construit l'application et applique à la base le mode de bibliothèque de `config`. */
 export function createApp(deps: AppDeps): Express {
   const { config, users, books, shelves, progress, inventories, annotations, statistics, sessions, limiter, kosyncLimiter } = deps;
-  const epub: EpubContext = { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books };
+  const epub = bookFiles(config, books);
   books.setLibraryMode(config.libraryMode);
   const purgeDeps = { books, booksDir: config.booksDir, coversDir: config.coversDir };
 
@@ -154,6 +183,8 @@ export function createApp(deps: AppDeps): Express {
   });
   app.use('/api/shelves', createShelvesRouter({ shelves }));
   app.use('/api/trash', createTrashRouter({ books, purgeDeps, retentionDays: config.trashRetentionDays }));
+  app.use('/api/provider-tokens', createProviderTokensRouter({ tokens: deps.providerTokens }));
+  app.use('/api/modules', requireAdmin, createModulesRouter({ modules: deps.modules, users, limiter, tmpDir: config.tmpDir }));
   app.get('/api/backups', (req, res) => {
     if (!req.user) throw new HttpError(401, 'auth.required');
     res.json(deps.backups.listWithFiles(req.user.id));
@@ -242,6 +273,17 @@ export function createApp(deps: AppDeps): Express {
       statistics,
       limiter,
       uploadLimiter: deps.journalLimiters?.statistics ?? new AttemptLimiter(MAX_JOURNAL_UPLOADS),
+    }),
+  );
+  app.use(
+    '/provider',
+    createProviderRouter({
+      config,
+      tokens: deps.providerTokens,
+      epub,
+      progress,
+      limiter: deps.providerLimiters?.failures ?? new AttemptLimiter(),
+      uploadLimiter: deps.providerLimiters?.uploads ?? new AttemptLimiter(MAX_PROVIDER_BOOKS),
     }),
   );
   app.use(createKosyncRouter({ config, users, progress, limiter: kosyncLimiter }));

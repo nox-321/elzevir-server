@@ -45,6 +45,7 @@ Domaine d'exemple : `elzevir.example.com`. Installation courte avec Docker Compo
 | `OPDS_ALLOW_HTTP` | `false` | **jamais** `true` en production (Basic auth en clair) |
 | `TRUST_PROXY` | `1` | un proxy (Traefik) devant l'app : rend `X-Forwarded-Proto` crédible |
 | `LIBRARY_MODE` | `private` | `private` : bibliothèques séparées, partage livre par livre ; `shared` : bibliothèque commune (cf. « Bibliothèque commune ou séparée ») ; toute autre valeur empêche le démarrage |
+| `MODULES_ENABLED` | `false` | `true` autorise les modules (cf. « Modules ») ; toute autre valeur que `true` ou `false` empêche le démarrage |
 | `GOOGLE_BOOKS_API_KEY` | (facultative) | enrichissement des fiches via Google Books ; sans elle, Open Library seul |
 
 Après le premier démarrage réussi, `ADMIN_USER` / `ADMIN_PASSWORD` peuvent être retirés
@@ -79,6 +80,23 @@ partages et sa corbeille ; ses états et étagères sur les livres des autres l'
   part, le suivant prend sa place.
 - Un livre supprimé en `shared` se retrouve, au retour en `private`, dans la corbeille de ceux qui l'avaient ajouté.
 - La purge automatique suit le mode en cours : en `shared`, un livre n'est purgé que s'il est supprimé pour tous.
+
+### Modules
+
+Un module est un programme installé par zip dans **Réglages → Modules** et exécuté **dans le serveur, sans isolation** : il peut
+lire et modifier la base, les livres, les empreintes de mots de passe et les variables d'environnement. Laisser
+`MODULES_ENABLED=false` si l'on ne s'en sert pas : une session administrateur volée ne permet alors pas d'exécuter du code.
+Installation, réglages et écriture d'un module : [`MODULES.md`](MODULES.md) (en anglais).
+
+- Un module qui arrête brutalement le serveur est désactivé au démarrage suivant ; Dokploy et Docker relancent le conteneur. Si un
+  module fige le serveur, redémarrer le conteneur à la main.
+- Pour démarrer sans aucun module : `MODULES_ENABLED=false`, puis redéployer. Rien n'est effacé.
+- Un module qui lit un dossier de l'hôte a besoin d'un second montage, lisible par l'uid 1000. La lecture seule suffit pour l'exemple
+  `examples/import-dossier` : `/srv/depot:/depot:ro`.
+- Les secrets saisis pour un module sont en clair dans la base, donc dans les sauvegardes.
+
+Un programme qui tourne ailleurs n'a pas besoin de module : il envoie ses livres avec un jeton, voir [`PROVIDER-API.md`](PROVIDER-API.md)
+(en anglais). Cette route exige HTTPS, comme le catalogue OPDS.
 
 **Plus aucun administrateur ne peut se connecter** : créer un compte de secours depuis le serveur, puis
 réinitialiser l'autre dans l'interface.
@@ -115,6 +133,7 @@ Contenu du volume (à sauvegarder) — **vérifié sur le conteneur réel** :
 /data/session.secret               secret de signature des sessions
 /data/books/                       EPUB réécrits et CBZ, prolongés à chaque correction (source de vérité kosync)
 /data/covers/                      couvertures extraites
+/data/modules/                     code et données des modules installés (absent sans module)
 /data/tmp/                         écritures atomiques (transitoire)
 ```
 
@@ -233,7 +252,7 @@ docker exec <conteneur> node -e "
 puis copier les fichiers `backup-*.db` produits.
 
 **Restauration** : arrêter le conteneur, supprimer `elzevir.db-wal` et `elzevir.db-shm`
-(ils appartiennent à la base remplacée), remettre `elzevir.db`, `books/`, `covers/` et `session.secret`
+(ils appartiennent à la base remplacée), remettre `elzevir.db`, `books/`, `covers/`, `modules/` et `session.secret`
 (sinon tout le monde est déconnecté), redémarrer. La base et les fichiers vont ensemble : corriger une fiche
 réécrit l'EPUB ou prolonge le CBZ, dont l'empreinte est en base.
 

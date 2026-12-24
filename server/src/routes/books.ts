@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router, type Request, type RequestHandler } from 'express';
+import { Router, type ErrorRequestHandler, type Request, type RequestHandler } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { editBook, type BookPatch } from '../epub/edit.js';
@@ -26,7 +26,7 @@ export function createBookUpload(tmpDir: string): RequestHandler {
       destination: (_req, _file, callback) => callback(null, tmpDir),
       filename: (_req, _file, callback) => callback(null, randomUUID()),
     }),
-    limits: { fileSize: FORMATS.cbz.maxBytes, files: 1 },
+    limits: { fileSize: FORMATS.cbz.maxBytes, files: 1, fields: 50, fieldSize: 64 * 1024 },
     // Les navigateurs écrivent le nom en UTF-8 ; il donne le titre d'un livre qui n'en a pas.
     defParamCharset: 'utf8',
     fileFilter: (_req, file, callback) => {
@@ -39,6 +39,14 @@ export function createBookUpload(tmpDir: string): RequestHandler {
     receive(req, res, next);
   };
 }
+
+const UNREADABLE_FORM = /^(Unexpected end of (form|file)|Malformed part header|Multipart: Boundary not found|Request (aborted|closed))$/;
+
+/** Formulaire tronqué ou envoi interrompu : multer transmet l'erreur brute, sans code, qui deviendrait une erreur 500. */
+export const refuseUnreadableForm: ErrorRequestHandler = (error: unknown, _req, _res, next) => {
+  const unreadable = error instanceof Error && UNREADABLE_FORM.test(error.message);
+  next(unreadable ? new HttpError(400, 'request.unreadable') : error);
+};
 
 /** Représentation publique d'un livre : ni `user_id`, ni `book_id`, ni chemin de fichier. */
 export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Record<string, unknown> {

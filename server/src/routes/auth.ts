@@ -2,13 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AttemptLimiter, assertNotBlocked, clientKey } from '../auth/bruteforce.js';
-import { hashPassword, findPasswordWeakness, verifyAgainstDummy, verifyPassword } from '../auth/password.js';
+import { confirmPassword, isCurrentPassword } from '../auth/confirm.js';
+import { hashPassword, findPasswordWeakness, verifyAgainstDummy } from '../auth/password.js';
 import type { SessionService } from '../auth/session.js';
 import { md5String } from '../epub/hash.js';
 import { LANGUAGE_CODES, parseLanguageChoice } from '../i18n/languages.js';
 import { issueKey } from '../i18n/text.js';
 import { DATE_FORMATS, TIME_FORMATS } from '../lib/date-formats.js';
 import { HttpError } from '../lib/errors.js';
+import { SERVER_VERSION } from '../lib/version.js';
 import { parseWith } from '../lib/validate.js';
 import type { LibraryMode } from '../repos/library.js';
 import type { UserRecord, UsersRepo } from '../repos/users.js';
@@ -38,7 +40,7 @@ export function maskSyncKey(key: string): string {
   return `${key.slice(0, 8)}…`;
 }
 
-/** Compte tel que le front le connaît, avec le mode de bibliothèque du serveur. */
+/** Compte tel que le front le connaît, avec le mode de bibliothèque et la version du serveur. */
 function toPublicUser(user: UserRecord, libraryMode: LibraryMode): Record<string, unknown> {
   return {
     id: user.id,
@@ -50,15 +52,11 @@ function toPublicUser(user: UserRecord, libraryMode: LibraryMode): Record<string
     auto_next_volume: user.auto_next_volume === 1,
     must_change_password: user.must_change_password === 1,
     library_mode: libraryMode,
+    server_version: SERVER_VERSION,
   };
 }
 
 export function createAuthRouter({ users, sessions, limiter, libraryMode }: AuthRouterDeps): Router {
-  /** Le compte est relu après le calcul : il a pu être supprimé, ou son mot de passe réinitialisé, entre-temps. */
-  async function checkPassword(user: UserRecord, password: string): Promise<boolean> {
-    return (await verifyPassword(user.password_hash, password)) && users.findById(user.id)?.password_hash === user.password_hash;
-  }
-
   const router = Router();
   const requireSession = sessions.requireSession();
   /** Seules routes ouvertes à un compte dont le mot de passe est encore temporaire. */
@@ -68,7 +66,7 @@ export function createAuthRouter({ users, sessions, limiter, libraryMode }: Auth
     assertNotBlocked(limiter, req);
     const { username, password } = parseWith(loginSchema, req.body);
     const user = users.findByUsername(username);
-    const valid = user ? await checkPassword(user, password) : (await verifyAgainstDummy(password), false);
+    const valid = user ? await isCurrentPassword(users, user, password) : (await verifyAgainstDummy(password), false);
     if (!user || !valid) {
       limiter.recordFailure(clientKey(req));
       throw new HttpError(401, 'auth.badCredentials');
@@ -102,7 +100,7 @@ export function createAuthRouter({ users, sessions, limiter, libraryMode }: Auth
     const { current: currentPassword, next: nextPassword } = parseWith(passwordSchema, req.body);
     const user = req.user ? users.findById(req.user.id) : undefined;
     if (!user || !req.sessionId) throw new HttpError(401, 'auth.required');
-    if (!(await checkPassword(user, currentPassword))) {
+    if (!(await isCurrentPassword(users, user, currentPassword))) {
       limiter.recordFailure(clientKey(req));
       throw new HttpError(403, 'auth.wrongCurrentPassword');
     }
@@ -117,14 +115,8 @@ export function createAuthRouter({ users, sessions, limiter, libraryMode }: Auth
   });
 
   router.post('/sync-key', requireSession, async (req, res) => {
-    assertNotBlocked(limiter, req);
     const { password } = parseWith(syncKeySchema, req.body);
-    const current = req.user ? users.findById(req.user.id) : undefined;
-    if (!current) throw new HttpError(401, 'auth.required');
-    if (!(await checkPassword(current, password))) {
-      limiter.recordFailure(clientKey(req));
-      throw new HttpError(403, 'auth.wrongPassword');
-    }
+    const current = await confirmPassword({ users, limiter }, req, password);
     // La valeur en clair est le « mot de passe » à saisir dans KOReader ; seul son MD5 (ce que KOReader envoie) est stocké.
     const syncKey = randomBytes(16).toString('hex');
     users.updateSyncKey(current.id, md5String(syncKey));

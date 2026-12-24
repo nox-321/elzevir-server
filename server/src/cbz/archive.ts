@@ -40,7 +40,7 @@ export interface CbzContent {
   comicInfo: Buffer | null;
 }
 
-function openZip(filePath: string): Promise<yauzl.ZipFile> {
+export function openZip(filePath: string): Promise<yauzl.ZipFile> {
   return new Promise((resolve, reject) => {
     yauzl.open(filePath, { lazyEntries: true, autoClose: false, validateEntrySizes: true, decodeStrings: false }, (error, zip) => {
       if (error || !zip) reject(new CbzFormatError(msg('epub.unreadableZip', { detail: error?.message ?? msg('epub.unknownError') })));
@@ -131,7 +131,7 @@ export function visitEntries(zip: yauzl.ZipFile, visit: (entry: yauzl.Entry) => 
  * La liste des fichiers ferme l'archive : à l'ouverture, le curseur est à son début, et tout ce qui le suit lui appartient.
  * Mesuré avant d'en lire une entrée, sans se fier à la taille annoncée.
  */
-function isListingTooLarge(zip: yauzl.ZipFile): boolean {
+export function isListingTooLarge(zip: yauzl.ZipFile): boolean {
   return zip.fileSize - Number(zip.readEntryCursor) > MAX_LISTING_BYTES;
 }
 

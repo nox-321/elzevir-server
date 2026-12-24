@@ -7,9 +7,11 @@ import { DateTimePickers } from '../components/DateTimePickers';
 import { DevicesPanel } from '../components/DevicesPanel';
 import { LogOutIcon, SunIcon, TrashIcon } from '../components/Icons';
 import { LanguagePicker } from '../components/LanguagePicker';
+import { ModulesPanel } from '../components/ModulesPanel';
 import type { Notify } from '../components/Notice';
 import { PasswordForm } from '../components/PasswordForm';
 import { SettingsRow } from '../components/SettingsRow';
+import { TokensPanel } from '../components/TokensPanel';
 import { RichText } from '../i18n/RichText';
 import { useTranslate } from '../i18n/useTranslate';
 import { getThemeChoice, setThemeChoice, subscribeToThemeChoice, THEME_CHOICES } from '../theme';
@@ -91,10 +93,21 @@ export function SettingsScreen({
         <DevicesPanel notify={notify} onUnauthorized={onUnauthorized} />
       </SettingsSection>
 
+      <SettingsSection title={t('settings.sending')}>
+        <SettingsRow title={t('tokens.title')} hint={t('tokens.hint')}>
+          <TokensPanel onUnauthorized={onUnauthorized} />
+        </SettingsRow>
+      </SettingsSection>
+
       {user.role === 'admin' && (
-        <SettingsSection title={t('settings.accounts')}>
-          <AccountsPanel ownId={user.id} notify={notify} onUnauthorized={onUnauthorized} />
-        </SettingsSection>
+        <>
+          <SettingsSection title={t('settings.accounts')}>
+            <AccountsPanel ownId={user.id} notify={notify} onUnauthorized={onUnauthorized} />
+          </SettingsSection>
+          <SettingsSection title={t('settings.modules')}>
+            <ModulesPanel notify={notify} onUnauthorized={onUnauthorized} />
+          </SettingsSection>
+        </>
       )}
 
       <SettingsSection title={t('settings.account')}>
@@ -120,6 +133,8 @@ export function SettingsScreen({
           </button>
         </div>
       </SettingsSection>
+
+      {user.server_version && <p className="muted settings-version">{t('settings.version', { version: user.server_version })}</p>}
     </div>
   );
 }

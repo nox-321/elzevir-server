@@ -221,8 +221,15 @@ export interface BookPage {
 
 /** Le compte détient déjà ce livre, corbeille comprise. */
 export class AlreadyInLibraryError extends HttpError {
-  constructor(entryId: number) {
+  constructor(readonly entryId: number) {
     super(409, 'book.alreadyInLibrary', { existing_book_id: entryId });
+  }
+}
+
+/** Le compte a supprimé ce livre ; `trashedId` : son entrée, s'il est encore dans sa corbeille. */
+export class RemovedBookError extends HttpError {
+  constructor(readonly trashedId: number | null) {
+    super(409, 'book.removed', { status: 'removed' });
   }
 }
 
@@ -230,7 +237,7 @@ export class AlreadyInLibraryError extends HttpError {
 export type AddedBook = BookRecord & { restored?: true };
 
 /** Issue d'un ajout : entrée du livre, ou raison du refus. */
-type Arrival = { refused?: undefined; id: number; restored?: true } | { refused: 'present'; id: number } | { refused: 'removed' };
+type Arrival = { refused?: undefined; id: number; restored?: true } | { refused: 'present'; id: number } | { refused: 'removed'; trashedId: number | null };
 
 function parseAuthorsJson(authorsJson: string): Author[] {
   try {
@@ -609,7 +616,7 @@ export class BooksRepo {
 
   /** Livre arrivé, ou refus : levé hors transaction, pour garder ce que l'envoi a appris. */
   private settle(ownerId: number, arrival: Arrival): AddedBook {
-    if (arrival.refused === 'removed') throw new HttpError(409, 'book.removed', { status: 'removed' });
+    if (arrival.refused === 'removed') throw new RemovedBookError(arrival.trashedId);
     if (arrival.refused === 'present') throw new AlreadyInLibraryError(arrival.id);
     const book = this.requireBook(ownerId, arrival.id);
     return arrival.restored ? { ...book, restored: true } : book;
@@ -655,7 +662,7 @@ export class BooksRepo {
       // Le livre d'un autre compte ne doit pas être lié à cette suppression : seules les empreintes le sont.
       rememberFile(this.db, ownerId, trashed ? book.id : null, hashes, received);
     }
-    if (fromDevice && kept) return { refused: 'removed' };
+    if (fromDevice && kept) return { refused: 'removed', trashedId: trashed && book.holder === 1 ? book.entry_id : null };
     if (!book) return undefined;
     // Supprimé et visible : ce compte l'a supprimé, un autre le lui partage. Il ne le détient pas de nouveau.
     if (book.entry_id !== null && (book.holder === 1 || (removal && visible))) return { refused: 'present', id: book.entry_id };

@@ -158,6 +158,12 @@ export const fr = {
   'modules.panelPath': "chemin d'un fichier .html dans un sous-dossier attendu, comme « ui/panel.html ».",
   'modules.panelMissing': "le panneau « {path} » est absent de l'archive.",
 
+  'fonts.httpsRequired': "L'envoi des polices à la liseuse exige une connexion HTTPS.",
+  'fonts.invalid': "Ce fichier n'est pas une police TrueType (.ttf) ou OpenType (.otf) valide. Les collections (.ttc) et les polices web (.woff, .woff2) ne sont pas acceptées.",
+  'fonts.tooMany': 'Nombre maximal de polices atteint ({max}) : supprimez-en une.',
+  'fonts.accountFull': 'Les polices du compte dépasseraient {max} Mo au total : supprimez-en une.',
+  'fonts.notFound': 'Police introuvable.',
+
   'inventory.httpsRequired': "L'inventaire de la liseuse exige une connexion HTTPS.",
   'inventory.tooMany': "Trop d'inventaires envoyés. Réessayez dans quelques minutes.",
   'inventory.hash': 'empreinte invalide (32 chiffres hexadécimaux attendus).',

@@ -64,6 +64,14 @@ export interface ProviderToken {
   last_used_at: number | null;
 }
 
+/** Police du compte, installée sur ses liseuses par le module KOReader. */
+export interface DeviceFont {
+  id: number;
+  family: string;
+  style: string;
+  size: number;
+}
+
 export type ModuleProblem = 'crashed' | 'start_failed' | 'incomplete';
 
 /** Module installé sur le serveur. Dates en secondes (epoch). */
@@ -563,6 +571,21 @@ export const api = {
 
   revokeProviderToken(id: number): Promise<void> {
     return requestJson<void>(`/api/provider-tokens/${id}`, { method: 'DELETE' });
+  },
+
+  listFonts(): Promise<DeviceFont[]> {
+    return requestJson<DeviceFont[]>('/api/fonts');
+  },
+
+  /** `already_present` : fichier identique à une police du compte. */
+  uploadFont(file: File): Promise<DeviceFont & { already_present: boolean }> {
+    const form = new FormData();
+    form.append('file', file);
+    return requestJson<DeviceFont & { already_present: boolean }>('/api/fonts', { method: 'POST', body: form });
+  },
+
+  deleteFont(id: number): Promise<void> {
+    return requestJson<void>(`/api/fonts/${id}`, { method: 'DELETE' });
   },
 
   /** `enabled` : modules autorisés sur ce serveur. */

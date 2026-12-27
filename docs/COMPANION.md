@@ -19,8 +19,9 @@
 | `PUT /device/statistics` | HTTP Basic (account password) | reading time per book and per day |
 | `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
 | `POST /device/books` | HTTP Basic (account password) | sending a book from the e-reader to the library |
+| `GET /device/fonts`, `GET /device/fonts/:id` | HTTP Basic (account password) | installing the account's fonts on the e-reader |
 
-The catalog, kosync, the backups, the inventory, the highlights, the statistics, the confirmations and the sent books require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
+The catalog, kosync, the backups, the inventory, the highlights, the statistics, the confirmations, the sent books and the fonts require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
 
 ## Flagged books
 
@@ -220,6 +221,27 @@ An optional field `force`, equal to `1`, brings back a book this account deleted
 
 Nothing in the answer tells whether another account already had the file. A deleted book comes back with `force=1`, by restoring it from the trash or by adding it in the web app; its copies on the e-reader are then recognized again. Full rules: [`SPEC-IMPORT-LISEUSE.md`](SPEC-IMPORT-LISEUSE.md) (French).
 
+## Fonts
+
+Each account can upload fonts in Settings → E-reader → Fonts: TrueType (`.ttf`) and OpenType (`.otf`), 10 MB each, 40 fonts and 100 MB in total. `GET /device/fonts` returns the ones of the account, and only those:
+
+```json
+{
+  "format": 1,
+  "fonts": [
+    { "id": 12, "name": "My-Font.ttf", "size": 67524, "sha256": "97b981d3…" }
+  ]
+}
+```
+
+- `name` only holds letters, digits, `-` and `_`, 60 characters at most, then `.ttf` or `.otf` according to the content. Two fonts can have the same name; `sha256` tells them apart.
+- `GET /device/fonts/:id` returns the file (`application/octet-stream`), `404` if the account does not have it.
+- A font missing from the list was deleted: the plugin removes it if it installed it.
+- The server checks the signature, the table directory and the name table, nothing more. **A font it accepts may still be damaged**: open it in a separate process before installing it, since KOReader opens every font it finds.
+- An older server answers `404`, or `200` with the web app's HTML page: change nothing unless the answer is JSON with `format: 1`.
+
+Full rules: [`SPEC-POLICES.md`](SPEC-POLICES.md) (French).
+
 ## Temporary passwords
 
-While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory, the confirmations and the sent books (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password.
+While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory, the confirmations, the sent books and the fonts (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password.

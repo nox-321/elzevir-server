@@ -11,6 +11,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
 - **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar and books finished. Private to each account.
+- **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries with book-by-book sharing, or one common library.
@@ -49,6 +50,8 @@ To connect an e-reader, put an HTTPS reverse proxy in front of the server: the O
 - **Sync now**, to download the flagged books;
 - the list of books on each e-reader, shown in the web library;
 - sending books from the e-reader to the library;
+- installing the fonts uploaded in the web app;
+- status bars at the top and bottom of the page, with the items you choose;
 - backup and restore of the KOReader settings.
 
 Without it, KOReader's built-in OPDS and "Progress sync" plugins still work: the web app explains how to set them up, under Settings.

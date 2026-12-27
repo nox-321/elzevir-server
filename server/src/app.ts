@@ -18,6 +18,7 @@ import { createReaderPage } from './reader-page.js';
 import type { AnnotationsRepo } from './repos/annotations.js';
 import type { BackupsRepo } from './repos/backups.js';
 import type { BooksRepo } from './repos/books.js';
+import type { FontsRepo } from './repos/fonts.js';
 import type { InventoriesRepo } from './repos/inventories.js';
 import type { ModulesRepo } from './repos/modules.js';
 import type { ProgressRepo } from './repos/progress.js';
@@ -30,6 +31,7 @@ import { createBackupsRouter } from './routes/backups.js';
 import { createBooksRouter } from './routes/books.js';
 import { createDeviceBooksRouter } from './routes/device-books.js';
 import { createEnrichRouter } from './routes/enrich.js';
+import { createDeviceFontsRouter, createFontsRouter } from './routes/fonts.js';
 import { createInventoriesRouter, createInventoryRouter } from './routes/inventories.js';
 import { createKosyncRouter } from './routes/kosync.js';
 import { createModuleRuntimeRouter } from './routes/module-runtime.js';
@@ -58,6 +60,7 @@ export interface AppDeps {
   limiter: AttemptLimiter;
   progress: ProgressRepo;
   backups: BackupsRepo;
+  fonts: FontsRepo;
   inventories: InventoriesRepo;
   annotations: AnnotationsRepo;
   statistics: StatisticsRepo;
@@ -191,15 +194,16 @@ export function createApp(deps: AppDeps): Express {
     if (!req.user) throw new HttpError(401, 'auth.required');
     res.json(deps.backups.listWithFiles(req.user.id));
   });
+  app.use('/api/fonts', createFontsRouter({ fonts: deps.fonts, users, fontsDir: config.fontsDir, tmpDir: config.tmpDir }));
   app.use('/api/inventories', createInventoriesRouter({ inventories }));
   app.use('/api/annotations', createAnnotationsRouter({ annotations, books, defaultLanguage: config.defaultLanguage }));
   app.use('/api/statistics', createStatisticsRouter({ statistics }));
   app.use(
     '/api/users',
     requireAdmin,
-    createUsersRouter({ users, progress, booksDir: config.booksDir, coversDir: config.coversDir }),
+    createUsersRouter({ users, progress, fonts: deps.fonts, booksDir: config.booksDir, coversDir: config.coversDir, fontsDir: config.fontsDir }),
   );
-  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires, envois, accusés de réception, surlignages et statistiques : sert à diagnostiquer un client (KOReader) à distance.
+  // Journal des requêtes OPDS, kosync, sauvegardes, inventaires, envois, polices, accusés de réception, surlignages et statistiques : sert à diagnostiquer un client (KOReader) à distance.
   app.get('/api/admin/opds-log', requireAdmin, (req, res) => {
     const raw = req.query['limit'];
     const limit = typeof raw === 'string' ? Number(raw) : 100;
@@ -247,6 +251,7 @@ export function createApp(deps: AppDeps): Express {
       uploadLimiter: deps.deviceBooksLimiter ?? new AttemptLimiter(MAX_DEVICE_BOOKS),
     }),
   );
+  app.use('/device/fonts', createDeviceFontsRouter({ config, users, fonts: deps.fonts, fontsDir: config.fontsDir, limiter }));
   app.use(
     '/device/received',
     createReceiptsRouter({

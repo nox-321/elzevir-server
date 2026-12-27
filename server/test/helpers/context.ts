@@ -16,6 +16,7 @@ import type { EpubContext } from '../../src/epub/types.js';
 import { AnnotationsRepo } from '../../src/repos/annotations.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
+import { FontsRepo } from '../../src/repos/fonts.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
 import type { ModuleManager, ModuleTimings } from '../../src/modules/manager.js';
 import { ModulesRepo } from '../../src/repos/modules.js';
@@ -86,6 +87,7 @@ export async function createTestContext(
     limiter,
     progress,
     backups: new BackupsRepo(db),
+    fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
     statistics: new StatisticsRepo(db, progress),

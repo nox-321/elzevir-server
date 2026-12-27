@@ -26,7 +26,7 @@ export interface DeviceRouterDeps {
  * OPDS. `addRoutes` pose les routes ; toute autre adresse répond 404.
  */
 export function createDeviceRouter(
-  { config, users, limiter }: DeviceRouterDeps,
+  { config, users, limiter }: Omit<DeviceRouterDeps, 'uploadLimiter'>,
   httpsRequired: PlainKey,
   addRoutes: (router: Router) => void,
 ): Router {

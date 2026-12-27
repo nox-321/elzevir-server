@@ -92,7 +92,7 @@ Without the plugin, follow the steps shown in the web app, under Settings.
 
 ## Backup and restore
 
-Everything is in the `/data` volume: database, books, covers and session secret. They go together, so back up all of it, with the server stopped:
+Everything is in the `/data` volume: database, books, covers, fonts and session secret. They go together, so back up all of it, with the server stopped:
 
 ```bash
 docker compose stop

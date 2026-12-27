@@ -16,6 +16,8 @@ export interface Config {
   tmpDir: string;
   booksDir: string;
   coversDir: string;
+  /** Polices des comptes, à installer sur leurs liseuses. */
+  fontsDir: string;
   /** Code et données des modules installés. */
   modulesDir: string;
   /** Autorise l'installation et le chargement de modules : du code exécuté dans le serveur (défaut : false). */
@@ -104,6 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, webDirCandidate?: string): Co
     tmpDir: path.join(dataDir, 'tmp'),
     booksDir: path.join(dataDir, 'books'),
     coversDir: path.join(dataDir, 'covers'),
+    fontsDir: path.join(dataDir, 'fonts'),
     modulesDir: path.join(dataDir, 'modules'),
     modulesEnabled: parseBoolean('MODULES_ENABLED', env['MODULES_ENABLED'], false),
     databasePath: path.join(dataDir, 'elzevir.db'),
@@ -125,7 +128,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, webDirCandidate?: string): Co
 }
 
 export function ensureDataDirs(config: Config): void {
-  for (const dir of [config.dataDir, config.tmpDir, config.booksDir, config.coversDir]) {
+  for (const dir of [config.dataDir, config.tmpDir, config.booksDir, config.coversDir, config.fontsDir]) {
     mkdirSync(dir, { recursive: true });
   }
 }

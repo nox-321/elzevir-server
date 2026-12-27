@@ -39,6 +39,7 @@ The web interface is available in French and English; more languages can be adde
 - **Inventory**: the companion plugin reports which books are on the e-reader, as fingerprints only (no title or file name). Nothing is sent or deleted as a result.
 - **Highlights and reading time**: sent by the companion plugin (1.2.1 or later) at each sync, one way: nothing changes on the e-reader. Removing a highlight there removes it here; removing the book does not. Several e-readers do not erase each other. Only you can see them, even for a shared book.
 - **Books sent from the e-reader**: EPUB (100 MB at most) and CBZ (300 MB) files missing from the library can be added from the e-reader, one by one, on request. CBZ files need version 1.2.0 of the companion plugin. A book you deleted from the library does not come back this way.
+- **Fonts**: TrueType and OpenType files uploaded in Settings → E-reader → Fonts are installed in KOReader at the next sync by the companion plugin (1.4.2 or later), and removed from it once deleted here. 10 MB per file, 40 fonts and 100 MB per account, visible to that account only. Check that the license of the font allows it. The web reader does not use them.
 
 ### Books from other programs
 
@@ -71,7 +72,7 @@ In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory, hi
 | Variable | Purpose |
 |---|---|
 | `ADMIN_USER`, `ADMIN_PASSWORD` | account created on first start |
-| `DATA_DIR` | database, books and covers (`/data` in Docker, **back it up**) |
+| `DATA_DIR` | database, books, covers and fonts (`/data` in Docker, **back it up**) |
 | `TRUST_PROXY` | number of proxies in front of the app (1 behind Traefik) |
 | `DEFAULT_LANGUAGE` | `fr` (default) or `en`: OPDS catalog and e-reader messages, for accounts whose language is set to automatic |
 | `LIBRARY_MODE` | `private` (default): separate libraries, sharing book by book. `shared`: one library for all accounts. See [Sharing](#sharing) |
@@ -107,9 +108,9 @@ Any e-reader running KOReader works with its built-in OPDS and "Progress sync" p
 
 ### Companion plugin
 
-[**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, the inventory of the books on the e-reader, and your highlights and reading time. Installation is described in its repository.
+[**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, the inventory of the books on the e-reader, your highlights and reading time, and your fonts. Installation is described in its repository.
 
-It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received` and `/device/books`: see [`COMPANION.md`](COMPANION.md).
+It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received`, `/device/books` and `/device/fonts`: see [`COMPANION.md`](COMPANION.md).
 
 ## Development
 

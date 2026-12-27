@@ -3,10 +3,13 @@ import { z } from 'zod';
 import { randomSyncKeyMd5 } from '../auth/kosync.js';
 import { generateTemporaryPassword, hashPassword } from '../auth/password.js';
 import { issueKey } from '../i18n/text.js';
+import { removeQuiet } from '../lib/atomic.js';
 import { HttpError } from '../lib/errors.js';
 import { parseWith } from '../lib/validate.js';
+import type { FontsRepo } from '../repos/fonts.js';
 import type { ProgressRepo } from '../repos/progress.js';
 import { BOOK_DISPOSALS, type UsersRepo } from '../repos/users.js';
+import { fontPath } from '../fonts/files.js';
 import { removeBookFiles } from '../trash.js';
 import { userId } from './books.js';
 
@@ -26,8 +29,10 @@ const deleteSchema = z.strictObject({ books: z.enum(BOOK_DISPOSALS).default('tra
 export interface UsersRouterDeps {
   users: UsersRepo;
   progress: ProgressRepo;
+  fonts: FontsRepo;
   booksDir: string;
   coversDir: string;
+  fontsDir: string;
 }
 
 function accountId(req: Request): number {
@@ -41,7 +46,7 @@ function log(message: string): void {
 }
 
 /** Gestion des comptes, à monter derrière `requireAdmin`. Un mot de passe temporaire n'est renvoyé qu'ici, une seule fois. */
-export function createUsersRouter({ users, progress, booksDir, coversDir }: UsersRouterDeps): Router {
+export function createUsersRouter({ users, progress, fonts, booksDir, coversDir, fontsDir }: UsersRouterDeps): Router {
   const router = Router();
 
   router.use((_req, res, next) => {
@@ -80,12 +85,15 @@ export function createUsersRouter({ users, progress, booksDir, coversDir }: User
     res.json({ ...account, temporary_password: password });
   });
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', async (req, res) => {
     const { books } = parseWith(deleteSchema, req.query);
     const admin = userId(req);
-    const deleted = users.deleteAccount(admin, accountId(req), books);
+    const id = accountId(req);
+    const orphanFonts = fonts.list(id);
+    const deleted = users.deleteAccount(admin, id, books);
     removeBookFiles({ booksDir, coversDir }, deleted.orphans);
     progress.alignStatuses(admin, deleted.transferredIds);
+    for (const font of orphanFonts) await removeQuiet(fontPath(fontsDir, font));
     log(
       `« ${deleted.username} » supprimé par « ${req.user?.username} » : ` +
         `${deleted.transferredIds.length} livre(s) repris, ${deleted.orphans.length} effacé(s).`,

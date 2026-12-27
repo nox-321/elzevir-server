@@ -177,7 +177,7 @@ export class UsersRepo {
   }
 
   /**
-   * Supprime un compte. Sessions, bibliothèque, étagères, progression, sauvegardes et inventaires de liseuse partent en cascade. Les
+   * Supprime un compte. Sessions, bibliothèque, étagères, progression, polices, sauvegardes et inventaires de liseuse partent en cascade. Les
    * livres détenus aussi par un autre compte lui restent ; les autres sont effacés pour tous, sauf si `actorId` les
    * reprend. Un livre repris (corbeille comprise) garde son fichier, sa fiche, son partage et la date qui dit qui l'a
    * ajouté, mais arrive comme un livre neuf : le statut, l'envoi à la liseuse et la date d'ajout étaient propres à

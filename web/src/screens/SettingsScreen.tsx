@@ -5,6 +5,7 @@ import { AccountsPanel } from '../components/AccountsPanel';
 import { CopyField } from '../components/CopyField';
 import { DateTimePickers } from '../components/DateTimePickers';
 import { DevicesPanel } from '../components/DevicesPanel';
+import { FontsPanel } from '../components/FontsPanel';
 import { LogOutIcon, SunIcon, TrashIcon } from '../components/Icons';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { ModulesPanel } from '../components/ModulesPanel';
@@ -75,6 +76,10 @@ export function SettingsScreen({
               </li>
             ))}
           </ol>
+        </SettingsRow>
+
+        <SettingsRow title={t('fonts.title')} hint={t('fonts.hint')}>
+          <FontsPanel onUnauthorized={onUnauthorized} />
         </SettingsRow>
 
         <AccountSelect

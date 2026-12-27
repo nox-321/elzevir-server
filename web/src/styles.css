@@ -2505,7 +2505,7 @@ button.book-title-btn:hover .book-title {
   accent-color: var(--accent);
 }
 
-/* Jetons d'envoi et modules */
+/* Jetons d'envoi, modules et polices */
 
 .token-list,
 .module-log {
@@ -2533,6 +2533,13 @@ button.book-title-btn:hover .book-title {
 
 .token-list .confirm-actions {
   flex-basis: 100%;
+}
+
+.font-refusals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .module-problem {

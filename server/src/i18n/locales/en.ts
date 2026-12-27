@@ -157,6 +157,12 @@ export const en: Messages = {
   'modules.panelPath': 'path of an .html file in a subfolder expected, such as “ui/panel.html”.',
   'modules.panelMissing': 'the panel “{path}” is missing from the archive.',
 
+  'fonts.httpsRequired': 'Sending fonts to the e-reader requires an HTTPS connection.',
+  'fonts.invalid': 'This file is not a valid TrueType (.ttf) or OpenType (.otf) font. Collections (.ttc) and web fonts (.woff, .woff2) are not accepted.',
+  'fonts.tooMany': 'Maximum number of fonts reached ({max}): delete one first.',
+  'fonts.accountFull': 'The fonts of this account would exceed {max} MB in total: delete one first.',
+  'fonts.notFound': 'Font not found.',
+
   'inventory.httpsRequired': 'Sending the e-reader inventory requires an HTTPS connection.',
   'inventory.tooMany': 'Too many inventories sent. Try again in a few minutes.',
   'inventory.hash': 'invalid fingerprint (32 hexadecimal digits expected).',

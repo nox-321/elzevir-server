@@ -64,7 +64,7 @@ Ils se gèrent dans **Réglages → Comptes** (administrateurs) :
   Si la liseuse est perdue, générer aussi une nouvelle clé (Réglages → Clé de synchronisation).
 - **Supprimer** : les livres que personne d'autre ne détient, corbeille comprise, sont **repris** par
   l'administrateur (défaut) ou **effacés** avec leurs fichiers ; les autres restent à leurs détenteurs. Étagères, progression,
-  sauvegardes, inventaires, citations et statistiques de liseuse disparaissent dans les deux cas. Irréversible : faire une sauvegarde du volume avant (§8).
+  sauvegardes, inventaires, citations, statistiques et polices de liseuse disparaissent dans les deux cas. Irréversible : faire une sauvegarde du volume avant (§8).
 
 Un livre repris garde son partage : il reste visible chez les autres. Un livre effacé l'est pour tous les comptes.
 
@@ -135,6 +135,7 @@ Contenu du volume (à sauvegarder) — **vérifié sur le conteneur réel** :
 /data/session.secret               secret de signature des sessions
 /data/books/                       EPUB réécrits et CBZ, prolongés à chaque correction (source de vérité kosync)
 /data/covers/                      couvertures extraites
+/data/fonts/                       polices des comptes, pour leurs liseuses
 /data/modules/                     code et données des modules installés (absent sans module)
 /data/tmp/                         écritures atomiques (transitoire)
 ```
@@ -254,7 +255,7 @@ docker exec <conteneur> node -e "
 puis copier les fichiers `backup-*.db` produits.
 
 **Restauration** : arrêter le conteneur, supprimer `elzevir.db-wal` et `elzevir.db-shm`
-(ils appartiennent à la base remplacée), remettre `elzevir.db`, `books/`, `covers/`, `modules/` et `session.secret`
+(ils appartiennent à la base remplacée), remettre `elzevir.db`, `books/`, `covers/`, `fonts/`, `modules/` et `session.secret`
 (sinon tout le monde est déconnecté), redémarrer. La base et les fichiers vont ensemble : corriger une fiche
 réécrit l'EPUB ou prolonge le CBZ, dont l'empreinte est en base.
 

@@ -13,6 +13,7 @@ import { SERVER_VERSION } from './lib/version.js';
 import { AnnotationsRepo } from './repos/annotations.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
+import { FontsRepo } from './repos/fonts.js';
 import { InventoriesRepo } from './repos/inventories.js';
 import { ModulesRepo } from './repos/modules.js';
 import { ProgressRepo } from './repos/progress.js';
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
     limiter: new AttemptLimiter(),
     progress,
     backups: new BackupsRepo(db),
+    fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
     statistics: new StatisticsRepo(db, progress),

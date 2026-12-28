@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -17,8 +18,17 @@ const readerPage: Plugin = {
   },
 };
 
+/** Met l'icône dans la page du lecteur, dont la politique de sécurité n'autorise que les images `data:` et `blob:`. */
+const readerIcon: Plugin = {
+  name: 'elzevir-reader-icon',
+  transformIndexHtml(html) {
+    const icon = readFileSync(fromRoot('./public/icon.svg')).toString('base64');
+    return html.replace('href="data:,"', `type="image/svg+xml" href="data:image/svg+xml;base64,${icon}"`);
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), readerPage],
+  plugins: [react(), readerPage, readerIcon],
   resolve: {
     alias: { '@foliate': fromRoot('./vendor/foliate-js') },
   },

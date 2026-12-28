@@ -365,6 +365,11 @@ code {
   text-align: center;
 }
 
+.login-logo {
+  display: block;
+  margin: 0 auto 0.5rem;
+}
+
 .login-title {
   font-size: 2.5rem;
   text-align: center;
@@ -3342,7 +3347,9 @@ button.book-title-btn:hover .book-title {
   }
 
   .main-nav-brand {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
     padding: 0 0.875rem 1.125rem;
     font-family: var(--font-title);
     font-size: 1.5rem;

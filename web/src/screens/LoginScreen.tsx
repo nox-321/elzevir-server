@@ -37,6 +37,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     <main className="login-page">
       <section className="login-box" aria-labelledby="login-title">
         <div className="login-heading">
+          <img className="login-logo" src="/icon.svg" alt="" width={88} height={88} />
           <h1 id="login-title" className="login-title">
             Elzevir
           </h1>

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.svg" alt="Elzevir" width="128" height="128"></p>
+
 # Elzevir
 
 A self-hosted library of EPUB books and CBZ comics for e-readers running [KOReader](https://koreader.rocks). Manage your books in the browser, send them to the e-reader over Wi-Fi, and keep your reading progress in sync: no cable, no proprietary cloud.
@@ -10,7 +12,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
-- **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar and books finished. Private to each account.
+- **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
 - **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists them, where you can name, pin, download or delete them, and the plugin restores them.
 - **Pairing with a code**: connect an e-reader by entering in the web app the code it shows, without typing a password on it. Each e-reader gets its own access, which you can revoke (companion plugin 1.5.0 or later).
@@ -26,9 +28,17 @@ EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in 
 |---|---|
 | ![Details of a book, with its progress and the e-readers it is on](docs/screenshots/book.png) | ![The web reader, in the dark theme](docs/screenshots/reader.png) |
 
-| Your e-readers, in the settings | On a phone |
+| Highlights | Statistics |
 |---|---|
-| ![An e-reader's contents and settings backups](docs/screenshots/settings.png) | <img src="docs/screenshots/mobile.png" alt="The library on a phone, in the dark theme" width="240"> |
+| ![Highlights and notes sent by the e-reader, in the dark theme](docs/screenshots/highlights.png) | ![Time read and reading calendar](docs/screenshots/statistics.png) |
+
+| Your e-readers and their settings backups | Pairing with a code |
+|---|---|
+| ![An e-reader's contents and settings backups](docs/screenshots/settings.png) | ![Entering the code shown by the e-reader, and the paired e-readers](docs/screenshots/pairing.png) |
+
+| Library, dark theme | On a phone |
+|---|---|
+| ![The library, in the dark theme](docs/screenshots/library-dark.png) | <img src="docs/screenshots/mobile.png" alt="The library on a phone, in the dark theme" width="240"> |
 
 ## Quick start
 
@@ -47,13 +57,15 @@ To connect an e-reader, put an HTTPS reverse proxy in front of the server: the O
 
 ## On the e-reader: use the companion plugin
 
-**[elzevir-companion](https://github.com/nox-321/elzevir-companion) is strongly recommended.** This KOReader plugin sets up the catalog and progress sync in one step, and adds:
+**[elzevir-companion](https://github.com/nox-321/elzevir-companion) is strongly recommended.** This KOReader plugin sets up the catalog and progress sync with a code typed in the web app, and adds:
 
-- **Sync now**, to download the flagged books;
+- **Sync now**, to download the flagged books, or an automatic sync;
+- one settings window, which can also be opened from the SimpleUI home screen;
 - the list of books on each e-reader, shown in the web library;
 - sending books from the e-reader to the library;
+- highlights and reading time, sent at each sync;
 - installing the fonts uploaded in the web app;
-- status bars at the top and bottom of the page, with the items you choose;
+- status bars at the top and bottom of the page, with presets, a live preview and the items you choose;
 - backup and restore of the KOReader settings.
 
 Without it, KOReader's built-in OPDS and "Progress sync" plugins still work: the web app explains how to set them up, under Settings.

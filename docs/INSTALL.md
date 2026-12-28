@@ -97,7 +97,7 @@ The server starts without them as long as `/data` holds an account. If it stops 
 
 ## 4. Connect the e-reader
 
-Install the [elzevir-companion](https://github.com/nox-321/elzevir-companion#installation) plugin in KOReader, then open Tools → **Elzevir** → **Set up Elzevir**. With plugin 1.5.0 or later, enter the address and choose to pair with a code: the e-reader shows a code, which you enter in the web app, in Settings → E-reader → **Pair an e-reader**. Otherwise, enter the address, username and password on the e-reader.
+Install the [elzevir-companion](https://github.com/nox-321/elzevir-companion#installation) plugin in KOReader, then open Tools → **Elzevir** → **Elzevir settings…** → **Pair with a code** and enter the address of the server. The e-reader shows a code: type it in the web app, in Settings → E-reader → **Pair an e-reader**. This needs plugin 1.5.0 or later; **Address and password** also works.
 
 Then, in the web app, flag a book with **Send to e-reader**; the plugin's **Sync now** downloads it.
 

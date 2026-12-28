@@ -55,6 +55,7 @@ export function MainNav({ route, modules, onNavigate }: MainNavProps) {
   return (
     <nav className={`main-nav${variant}`} aria-label={t('nav.label')}>
       <span className="main-nav-brand" aria-hidden="true">
+        <img src="/icon.svg" alt="" width={32} height={32} />
         Elzevir
       </span>
       {NAV_ITEMS.map(({ kind, path, Icon }) => (

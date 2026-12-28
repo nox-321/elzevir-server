@@ -104,7 +104,7 @@ describe('Association d’une liseuse par code', () => {
     expect(await status('/users/auth', kosync(md5String(token)))).toBe(200);
     expect(await status('/users/auth', kosync(md5String(token).toUpperCase()))).toBe(200);
     const info = await fetch(`${context.baseUrl}/device/info`, { headers: { ...HTTPS, ...basic(token) } });
-    expect(await info.json()).toEqual({ version: '1.5.0' });
+    expect(await info.json()).toEqual({ version: '1.5.1' });
     expect(await listed()).toEqual([
       { id: expect.any(Number), name: 'Salon', model: 'InkPad 4', created_at: expect.any(Number), last_used_at: expect.any(Number) },
     ]);

@@ -9,6 +9,7 @@ import { HttpError } from '../lib/errors.js';
 import { requireHttps } from '../lib/https.js';
 import { parseWith } from '../lib/validate.js';
 import { createRequestLog } from '../opds/request-log.js';
+import type { DeviceAccessRepo } from '../repos/device-access.js';
 import type { ProgressRepo } from '../repos/progress.js';
 import type { UsersRepo } from '../repos/users.js';
 
@@ -26,6 +27,7 @@ const MAX_BODY = '16kb';
 export interface KosyncRouterDeps {
   config: Pick<Config, 'opdsAllowHttp' | 'trustProxy' | 'defaultLanguage'>;
   users: UsersRepo;
+  access: DeviceAccessRepo;
   progress: ProgressRepo;
   /** Compteur dédié : une liseuse mal configurée ne doit pas bloquer la connexion web ou OPDS de la même adresse. */
   limiter: AttemptLimiter;
@@ -106,10 +108,10 @@ function userId(req: Request): number {
  * Protocole kosync (plugin « Progress sync » de KOReader), servi à la racine : `/users/*`, `/syncs/*`, `/healthcheck`
  * et `/robots.txt`. À monter avant le front, qui répond à tout autre `GET`.
  */
-export function createKosyncRouter({ config, users, progress, limiter, now = Date.now }: KosyncRouterDeps): Router {
+export function createKosyncRouter({ config, users, access, progress, limiter, now = Date.now }: KosyncRouterDeps): Router {
   const router = Router();
   const log = createRequestLog(kosyncUsername);
-  const auth = createKosyncAuth(users, limiter);
+  const auth = createKosyncAuth(users, access, limiter);
   // KOReader n'annonce pas toujours le même type de contenu : le corps est lu comme du JSON dans tous les cas.
   const json = express.json({ limit: MAX_BODY, type: () => true });
 

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { HttpError } from '../lib/errors.js';
+import { isDeviceToken, type DeviceAccessRepo } from '../repos/device-access.js';
 import type { UsersRepo } from '../repos/users.js';
 import { AttemptLimiter, assertNotBlocked, clientKey } from './bruteforce.js';
 import { verifyAgainstDummy, verifyPassword } from './password.js';
@@ -27,15 +28,31 @@ export function basicUsername(header: string | undefined): string | null {
 
 /**
  * Middleware HTTP Basic (catalogue OPDS et routes `/device/`) : vérifie l'identifiant et le mot de passe (argon2id),
- * `realm="Elzevir"`. Le mot de passe arrive en clair : HTTPS obligatoire en production. Un mot de passe temporaire est refusé.
+ * `realm="Elzevir"`. L'accès d'une liseuse associée vaut mot de passe. Le mot de passe arrive en clair : HTTPS obligatoire en production. Un mot de passe temporaire est refusé.
  */
-export function createBasicAuth(users: UsersRepo, limiter: AttemptLimiter): RequestHandler {
+export function createBasicAuth(users: UsersRepo, access: DeviceAccessRepo, limiter: AttemptLimiter): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     assertNotBlocked(limiter, req);
     const credentials = decodeCredentials(req.get('authorization'));
     if (!credentials) {
       challenge(res);
       throw new HttpError(401, 'auth.required');
+    }
+    if (isDeviceToken(credentials.password)) {
+      const holder = access.authenticate(credentials.username, credentials.password);
+      if (!holder) {
+        // Pas compté : un jeton ne se devine pas, et une liseuse révoquée bloquerait la connexion au site de tout son réseau.
+        challenge(res);
+        throw new HttpError(401, 'auth.badCredentials');
+      }
+      req.user = holder.user;
+      if (holder.mustChangePassword) {
+        res.locals['failureReason'] = 'password_change_required';
+        throw passwordChangeRequired();
+      }
+      req.isAccessValid = holder.isValid;
+      next();
+      return;
     }
     const user = users.findByUsername(credentials.username);
     const valid = user ? await verifyPassword(user.password_hash, credentials.password) : (await verifyAgainstDummy(credentials.password), false);

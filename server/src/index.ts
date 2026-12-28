@@ -13,6 +13,7 @@ import { SERVER_VERSION } from './lib/version.js';
 import { AnnotationsRepo } from './repos/annotations.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
+import { DeviceAccessRepo } from './repos/device-access.js';
 import { FontsRepo } from './repos/fonts.js';
 import { InventoriesRepo } from './repos/inventories.js';
 import { ModulesRepo } from './repos/modules.js';
@@ -21,6 +22,7 @@ import { ProviderTokensRepo } from './repos/provider-tokens.js';
 import { ShelvesRepo } from './repos/shelves.js';
 import { StatisticsRepo } from './repos/statistics.js';
 import { UsersRepo } from './repos/users.js';
+import { ServerBackups } from './server-backup/service.js';
 import { startTrashPurgeScheduler } from './trash.js';
 
 /** Supprime les fichiers temporaires laissés par un arrêt brutal. */
@@ -46,12 +48,16 @@ async function main(): Promise<void> {
 
   const progress = new ProgressRepo(db);
   const modules = createModules({ config, users, books, progress }, new ModulesRepo(db));
+  const secret = SessionService.loadSecret(config.dataDir);
+  const serverBackups = new ServerBackups({ config, db });
   const app = createApp({
     config,
+    serverBackups,
     users,
+    deviceAccess: new DeviceAccessRepo(db, secret),
     books,
     shelves,
-    sessions: new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays),
+    sessions: new SessionService(db, secret, config.sessionTtlDays),
     limiter: new AttemptLimiter(),
     progress,
     backups: new BackupsRepo(db),
@@ -72,6 +78,7 @@ async function main(): Promise<void> {
 
   const server = app.listen(config.port, () => {
     process.stdout.write(`Elzevir ${SERVER_VERSION} écoute sur le port ${config.port} (données : ${config.dataDir}).\n`);
+    serverBackups.start();
     // Une fois la bibliothèque accessible : un module lent ou en échec ne la retarde pas.
     modules.startAll().catch((error: unknown) => console.error('[modules] Démarrage impossible :', error));
   });
@@ -97,8 +104,9 @@ async function main(): Promise<void> {
     stopping = true;
     clearInterval(purgeTimer);
     const modulesStopped = modules.shutdown().catch((error: unknown) => console.error('[modules] Arrêt :', error));
+    const backupsStopped = serverBackups.stop();
     server.close(() => {
-      void modulesStopped.then(() => {
+      void Promise.all([modulesStopped, backupsStopped]).then(() => {
         db.close();
         process.exit(0);
       });

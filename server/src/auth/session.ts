@@ -21,6 +21,8 @@ declare global {
     interface Request {
       user?: AuthUser;
       sessionId?: string;
+      /** Requête authentifiée par l'accès d'une liseuse : faux s'il a été révoqué depuis. */
+      isAccessValid?: () => boolean;
     }
   }
 }

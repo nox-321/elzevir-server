@@ -28,6 +28,7 @@ import {
   type NavigationEntry,
 } from '../opds/xml.js';
 import { BOOK_STATUSES, type BookPage, type BookRecord, type BookStatus, type BooksRepo } from '../repos/books.js';
+import type { DeviceAccessRepo } from '../repos/device-access.js';
 import type { UsersRepo } from '../repos/users.js';
 
 export const OPDS_PAGE_SIZE = 50;
@@ -35,6 +36,7 @@ export const OPDS_PAGE_SIZE = 50;
 export interface OpdsRouterDeps {
   config: Config;
   users: UsersRepo;
+  access: DeviceAccessRepo;
   books: BooksRepo;
   limiter: AttemptLimiter;
 }
@@ -157,7 +159,7 @@ function send(res: Response, next: NextFunction, stream: Readable, status = 200)
   stream.pipe(res);
 }
 
-export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDeps): Router {
+export function createOpdsRouter({ config, users, access, books, limiter }: OpdsRouterDeps): Router {
   const router = Router();
   const slugCache = new OpdsSlugCache(books);
   const feedLanguage = (req: Request): LanguageCode => accountLanguage(req, config.defaultLanguage);
@@ -165,7 +167,7 @@ export function createOpdsRouter({ config, users, books, limiter }: OpdsRouterDe
   // Journalisation d'abord : on veut voir aussi les refus 403 (HTTP) et 401 (identifiants).
   router.use(createRequestLog((req) => basicUsername(req.get('authorization'))));
   router.use(requireHttps(config, 'opds.httpsRequired'));
-  router.use(createBasicAuth(users, limiter));
+  router.use(createBasicAuth(users, access, limiter));
 
   router.get('/', (req, res) => {
     const pathname = req.originalUrl.split('?')[0];

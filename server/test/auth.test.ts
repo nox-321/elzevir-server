@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import { DeviceAccessRepo } from '../src/repos/device-access.js';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AttemptLimiter } from '../src/auth/bruteforce.js';
@@ -69,10 +70,11 @@ describe('basicAuth et kosyncAuth', () => {
   beforeAll(async () => {
     context = await createTestContext();
     const app = express();
-    app.get('/opds', createBasicAuth(context.users, new AttemptLimiter()), (req, res) => {
+    const access = new DeviceAccessRepo(context.db, Buffer.alloc(32));
+    app.get('/opds', createBasicAuth(context.users, access, new AttemptLimiter()), (req, res) => {
       res.json({ user: req.user?.username });
     });
-    app.get('/sync', createKosyncAuth(context.users, new AttemptLimiter()), (req, res) => {
+    app.get('/sync', createKosyncAuth(context.users, access, new AttemptLimiter()), (req, res) => {
       res.json({ user: req.user?.username });
     });
     app.use((error: { status?: number; message: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

@@ -99,7 +99,8 @@ export function formatFileSize(bytes: number): string {
   const format = (value: number) => value.toLocaleString(getLanguage(), { maximumFractionDigits: 1 });
   if (bytes < 1024) return t('format.bytes', { size: bytes });
   if (bytes < 1024 * 1024) return t('format.kilobytes', { size: format(bytes / 1024) });
-  return t('format.megabytes', { size: format(bytes / (1024 * 1024)) });
+  if (bytes < 1024 ** 3) return t('format.megabytes', { size: format(bytes / (1024 * 1024)) });
+  return t('format.gigabytes', { size: format(bytes / 1024 ** 3) });
 }
 
 /** Nom d'une langue dans la langue affichée (« fr » → « Français ») ; le code lui-même s'il est inconnu. */

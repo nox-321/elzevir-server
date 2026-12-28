@@ -45,6 +45,8 @@ export function failureReason(status: number): string | null {
       return 'not_found';
     case 409:
       return 'conflict';
+    case 410:
+      return 'gone';
     case 413:
       return 'too_large';
     case 415:
@@ -94,6 +96,7 @@ export function createRequestLog(attemptedUsername: (req: Request) => string | n
   return (req: Request, res: Response, next: NextFunction): void => {
     const startedAt = process.hrtime.bigint();
     res.on('finish', () => {
+      if (res.locals['skipRequestLog'] === true) return;
       const status = res.statusCode;
       const [rawPath, rawQuery] = req.originalUrl.split('?');
       const count: unknown = res.locals['opdsEntries'];
@@ -113,6 +116,11 @@ export function createRequestLog(attemptedUsername: (req: Request) => string | n
     });
     next();
   };
+}
+
+/** Laisse cette requête hors du journal. */
+export function skipRequestLog(res: Response): void {
+  res.locals['skipRequestLog'] = true;
 }
 
 /** Les plus récentes d'abord. */

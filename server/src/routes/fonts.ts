@@ -90,7 +90,7 @@ export function createDeviceFontsRouter({ fonts, fontsDir, ...deps }: DeviceFont
   return createDeviceRouter(deps, 'fonts.httpsRequired', (router) => {
     router.get('/', (req, res) => {
       const list = fonts.list(currentUserId(req, deps.users));
-      res.json({ format: 1, fonts: list.map(({ id, name, format, size, sha256 }) => ({ id, name: `${name}.${format}`, size, sha256 })) });
+      res.json({ format: 1, fonts: list.map(({ id, name, format, family, style, size, sha256 }) => ({ id, name: `${name}.${format}`, family, style, size, sha256 })) });
     });
 
     router.get('/:id', (req, res, next) => {

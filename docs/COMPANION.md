@@ -11,6 +11,8 @@
 | `POST /api/auth/login` | username and password (JSON) | setup; opens a session (cookie `elzevir_session`) |
 | `POST /api/auth/sync-key` | session, and the password again | setup; returns `sync_key`, shown once, and invalidates the previous key |
 | `POST /api/auth/logout` | session | end of setup |
+| `POST /device/pair`, `POST /device/pair/poll` | none | setup without a password, since 1.5.0: [pairing with a code](#pairing-with-a-code) |
+| `GET /device/info` | HTTP Basic (account password) | version of the server, since 1.5.0 ([below](#server-version-and-connection-test)) |
 | `GET /opds/recent`, and the downloads it links to | HTTP Basic (account password) | downloading the flagged books |
 | `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin. For a CBZ, `GET` returns the web reader's position when it is the latest (`device`: `Web`, `device_id`: `elzevir-web`, `progress`: page number) |
 | `POST /device/backups`, `GET /device/backups`, `GET /device/backups/:id` | HTTP Basic (account password) | settings backup and restore |
@@ -22,6 +24,81 @@
 | `GET /device/fonts`, `GET /device/fonts/:id` | HTTP Basic (account password) | installing the account's fonts on the e-reader |
 
 The catalog, kosync, the backups, the inventory, the highlights, the statistics, the confirmations, the sent books and the fonts require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
+
+**Wherever this page says "account password", the access given by [pairing](#pairing-with-a-code) works too**, and its MD5 works as the sync key.
+
+## Pairing with a code
+
+Since 1.5.0, an e-reader can be set up without typing a password on it. It shows a code, the user enters it in the web app (Settings → E-reader → Pair an e-reader), checks the name and model, and confirms. The e-reader then receives an access of its own.
+
+1. `POST /device/pair`, `application/json`, no authentication:
+
+   ```json
+   { "device_id": "0123456789abcdef0123456789abcdef", "name": "Living room", "model": "InkPad 4" }
+   ```
+
+   The three fields are required and follow the rules of [Identifying the e-reader](#identifying-the-e-reader). Response, `201`:
+
+   ```json
+   { "code": "K7M4PX", "poll_token": "elz_poll_…", "expires_in": 600, "interval": 5 }
+   ```
+
+   `code`: 6 characters among `ACDEFGHJKMNPQRTUVWXY34679`. Show it as `K7M 4PX` if you like: the web app ignores case, spaces and hyphens. Never show, save or log `poll_token`.
+
+2. `POST /device/pair/poll`, `{ "poll_token": "elz_poll_…" }`, every `interval` seconds, for `expires_in` seconds at most:
+
+   | Status | Body | Meaning |
+   |---|---|---|
+   | `202` | `{ "status": "pending" }` | not confirmed yet: keep asking |
+   | `200` | `{ "username": "camille", "token": "elz_dev_…" }` | confirmed. **Sent only once**: save it before anything else |
+   | `410` | `error` | expired, already collected, cancelled by a password change, or unknown: stop, and offer a new code |
+
+3. Use the access: `username` and `token` as HTTP Basic credentials for `/opds/` and `/device/`; for kosync, `x-auth-user: username` and `x-auth-key: MD5(token)` in lower-case hexadecimal. There is no need to call `/api/auth/sync-key`, so **other e-readers keep working**. `token` is opaque: 200 characters at most, letters, digits, `-` and `_`.
+
+Both routes also answer:
+
+| Status | Meaning |
+|---|---|
+| `400`, `413`, `415` | invalid JSON or field, unknown field; body over 4 KB; content type other than `application/json` |
+| `403` | no HTTPS, or request sent by a web page (`Origin` header) |
+| `404` | server older than 1.5.0 (possibly with an HTML body) |
+| `429` | too many requests from this network: 10 codes or 900 polls in 15 minutes (`Retry-After` gives the delay in seconds). While polling, wait and go on: the code is still valid |
+| `503` | too many codes waiting on this server: try again after `Retry-After` |
+
+If the connection drops while the `200` is being sent, the access is lost: the next poll gets `410`. Ask for a new code; the access collected then replaces the lost one.
+
+About the access:
+
+- It opens the catalog, `/device/` and kosync, nothing else: not the web app, nor anything that asks for the password again.
+- One per e-reader (`device_id`) and per account: pairing again replaces the previous one. 20 per account at most.
+- It has no expiry date. It stops working at once (`401`) when the user revokes it in Settings, **changes the password, or has it reset by an administrator**. On `401`, stop retrying and offer to pair again: repeated kosync failures block the whole network for 15 minutes.
+- The server only stores fingerprints of the code, the poll token and the access.
+
+For the web app (session required; request bodies in JSON):
+
+| Route | Response |
+|---|---|
+| `POST /api/device-pairings/lookup` `{ code }` | `200` `{ name, model, expires_in, replaces }`; `replaces`: this account already has an access for this e-reader. `404`: wrong, expired or used code. `429`: 10 wrong codes in 15 minutes, per account and per network |
+| `POST /api/device-pairings/confirm` `{ code }` | `200` `{ name, model }`; `404`, `429` as above; `409`: 20 accesses already |
+| `GET /api/device-tokens` | `[{ id, name, model, created_at, last_used_at }]`, dates in seconds |
+| `DELETE /api/device-tokens/:id` | `204`; `404` |
+
+Full rules: [`SPEC-APPAIRAGE.md`](SPEC-APPAIRAGE.md) (French).
+
+## Server version and connection test
+
+`GET /device/info` returns `{ "version": "1.5.0" }`. An older server answers `404`, or `200` with the web app's HTML page: the version is then unknown, unless the answer is JSON with a `version` string. The version is not given without valid credentials.
+
+Each step of a connection test has its own route; none of them changes anything:
+
+| Step | Request | Success |
+|---|---|---|
+| Server | `GET /api/health`, no authentication | `200` `{ "state": "OK" }` |
+| Credentials, version | `GET /device/info` | `200`; `401`: refused; `403`: no HTTPS, or temporary password; `429`: too many failed logins |
+| Catalog | `GET /opds/recent` | `200` |
+| Reading progress | `GET /users/auth` | `200` `{ "authorized": "OK" }`; `401`: refused key |
+
+On a server older than 1.5.0, `GET /device/backups` checks the credentials in the same way.
 
 ## Flagged books
 
@@ -88,7 +165,7 @@ Full rules: [`SPEC-ACCUSE-RECEPTION.md`](SPEC-ACCUSE-RECEPTION.md) (French).
 - `device_id`, `name` and `model` go together: sending only some of them is refused (`400`). Without them, as with older plugins, the e-reader is known by `device` alone. A server older than these fields refuses them (`400`): send the request again without them.
 - With `device_id`, all the limits below are counted per identifier, and the last `name` and `model` received apply to everything that e-reader has sent.
 - **First request from an identifier**: the data stored without an identifier whose `device` equals `model` is attached to it, unless the account already has another identified e-reader of that model. An e-reader is known as long as it has a backup or an inventory.
-- `GET /device/backups` returns `{ id, device, device_id, name, model, koreader_version, created_at, size }` for each backup; `device_id`, `name` and `model` are all `null` for an unidentified e-reader.
+- `GET /device/backups` returns `{ id, device, device_id, name, model, koreader_version, created_at, size, label, pinned }` for each backup; `device_id`, `name` and `model` are all `null` for an unidentified e-reader. Since 1.5.0, `label` is the name the user gave that backup in the web app (1 to 40 characters, or `null`), and `pinned` is `true` for a backup the server never deletes on its own. On an older server, both are absent: treat them as `null` and `false`.
 
 Full rules: [`SPEC-LISEUSES.md`](SPEC-LISEUSES.md) (French).
 
@@ -108,7 +185,7 @@ A backup is a JSON document with `format: 1`, 1 MB at most, containing settings 
 }
 ```
 
-Any other `format` is refused. The server keeps the last 10 backups per e-reader, and 50 per account. `GET /device/backups/:id` returns the document as it was sent: for the current name and model, use the list. Full rules: [`SPEC-KO-SIMPLE.md`](SPEC-KO-SIMPLE.md) §2 (French).
+Any other `format` is refused. The server keeps the last 10 backups per e-reader, and 50 per account, not counting the pinned ones (10 at most per account). Naming, pinning, downloading and deleting are done in the web app only: a backup from an earlier list may be gone (`404`). `GET /device/backups/:id` returns the document as it was sent: for the current name and model, use the list. Full rules: [`SPEC-KO-SIMPLE.md`](SPEC-KO-SIMPLE.md) §2 (French).
 
 **The list of files exists twice**: `Settings.FILES` in the plugin (`elzevirsettings.lua`) decides what is sent, and `FILE_KINDS` in [`web/src/backups.ts`](../web/src/backups.ts) gives each file a readable name in the web app. The server accepts any valid name, so a file missing from `FILE_KINDS` is still saved, but shown as "Other settings" with its raw name.
 
@@ -229,12 +306,13 @@ Each account can upload fonts in Settings → E-reader → Fonts: TrueType (`.tt
 {
   "format": 1,
   "fonts": [
-    { "id": 12, "name": "My-Font.ttf", "size": 67524, "sha256": "97b981d3…" }
+    { "id": 12, "name": "My-Font.ttf", "family": "My Font", "style": "Regular", "size": 67524, "sha256": "97b981d3…" }
   ]
 }
 ```
 
 - `name` only holds letters, digits, `-` and `_`, 60 characters at most, then `.ttf` or `.otf` according to the content. Two fonts can have the same name; `sha256` tells them apart.
+- `family`, `style` (since 1.5.0): the names written in the font, as the web app shows them, for a font the e-reader cannot open. Display only: any character may appear.
 - `GET /device/fonts/:id` returns the file (`application/octet-stream`), `404` if the account does not have it.
 - A font missing from the list was deleted: the plugin removes it if it installed it.
 - The server checks the signature, the table directory and the name table, nothing more. **A font it accepts may still be damaged**: open it in a separate process before installing it, since KOReader opens every font it finds.
@@ -244,4 +322,4 @@ Full rules: [`SPEC-POLICES.md`](SPEC-POLICES.md) (French).
 
 ## Temporary passwords
 
-While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory, the confirmations, the sent books and the fonts (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password.
+While an account still has the temporary password set by an administrator, the server refuses the sync key, the catalog, the backups, the inventory, the confirmations, the sent books and the fonts (403). The user has to choose a password in the web app first. Progress sync keeps working on an e-reader that is already set up, since the sync key does not change; its catalog, backups and inventory need the new password. A [paired](#pairing-with-a-code) e-reader loses its access altogether, reading progress included, and has to be paired again.

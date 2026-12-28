@@ -10,7 +10,9 @@ import { LogOutIcon, SunIcon, TrashIcon } from '../components/Icons';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { ModulesPanel } from '../components/ModulesPanel';
 import type { Notify } from '../components/Notice';
+import { PairingPanel } from '../components/PairingPanel';
 import { PasswordForm } from '../components/PasswordForm';
+import { ServerBackupPanel } from '../components/ServerBackupPanel';
 import { SettingsRow } from '../components/SettingsRow';
 import { TokensPanel } from '../components/TokensPanel';
 import { RichText } from '../i18n/RichText';
@@ -53,6 +55,10 @@ export function SettingsScreen({
       </SettingsSection>
 
       <SettingsSection title={t('settings.device')}>
+        <SettingsRow title={t('pairing.title')} hint={t('pairing.hint')}>
+          <PairingPanel onUnauthorized={onUnauthorized} />
+        </SettingsRow>
+
         <SettingsRow title={t('settings.opds.title')} hint={t('settings.opds.hint')}>
           <CopyField label={t('settings.opds.url')} value={`${window.location.origin}/opds/recent`} />
           <CopyField label={t('settings.opds.username')} value={username} />
@@ -113,6 +119,9 @@ export function SettingsScreen({
           </SettingsSection>
           <SettingsSection title={t('settings.modules')}>
             <ModulesPanel onModules={onModules} notify={notify} onUnauthorized={onUnauthorized} />
+          </SettingsSection>
+          <SettingsSection title={t('settings.serverBackup')}>
+            <ServerBackupPanel onUnauthorized={onUnauthorized} />
           </SettingsSection>
         </>
       )}

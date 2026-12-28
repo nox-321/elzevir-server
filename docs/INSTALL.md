@@ -84,15 +84,67 @@ curl -s -o /dev/null -w '%{http_code}\n' https://elzevir.example.com/opds/      
 
 Open `https://elzevir.example.com` and log in with `ADMIN_USER` and `ADMIN_PASSWORD`. Both are only read while the database has no account: change the password later in Settings, not in `.env`. Create the other accounts in Settings → Accounts.
 
+### Remove the initial password
+
+Once you have logged in, `ADMIN_PASSWORD` and `ADMIN_USER` are no longer used. Do not leave a password lying around:
+
+- **Docker Compose**: delete both lines from `.env`, then `docker compose up -d`.
+- **Dokploy**: delete both from the application's **Environment** tab, save, then redeploy.
+
+If you kept that password for your account, also change it in Settings → Password: earlier copies of `.env` or of the environment may still hold it.
+
+The server starts without them as long as `/data` holds an account. If it stops with `Aucun utilisateur en base`, the volume is empty: check that it is still mounted on `/data` before setting them again, which would create a new, empty library.
+
 ## 4. Connect the e-reader
 
-Install the [elzevir-companion](https://github.com/nox-321/elzevir-companion#installation) plugin in KOReader, then open Tools → **Elzevir** → **Set up Elzevir** and enter the address, username and password. In the web app, flag a book with **Send to e-reader**; the plugin's **Sync now** downloads it.
+Install the [elzevir-companion](https://github.com/nox-321/elzevir-companion#installation) plugin in KOReader, then open Tools → **Elzevir** → **Set up Elzevir**. With plugin 1.5.0 or later, enter the address and choose to pair with a code: the e-reader shows a code, which you enter in the web app, in Settings → E-reader → **Pair an e-reader**. Otherwise, enter the address, username and password on the e-reader.
+
+Then, in the web app, flag a book with **Send to e-reader**; the plugin's **Sync now** downloads it.
 
 Without the plugin, follow the steps shown in the web app, under Settings.
 
 ## Backup and restore
 
-Everything is in the `/data` volume: database, books, covers, fonts and session secret. They go together, so back up all of it, with the server stopped:
+Everything is in the `/data` volume: database, books, covers, fonts, modules and session secret. They go together.
+
+### From the web app
+
+Settings → Server backup → **Download a backup**, as an administrator. The server keeps running, and the zip file holds everything except the environment variables (`.env`): keep those too. If the download is interrupted, the file is refused when restoring; `--check`, below, tells whether it is good.
+
+The same screen can make a copy every day or every week, in `/data/backups`. To protect against losing the disk, mount another one and point `BACKUP_DIR` to it. The folder must belong to user 1000:
+
+```yaml
+    environment:
+      BACKUP_DIR: /backups
+    volumes:
+      - elzevir-data:/data
+      - /mnt/other-disk/elzevir:/backups
+```
+
+Keep the backup somewhere safe, on another machine: it contains your books, the password hashes and the modules' secrets.
+
+### Restore
+
+Put the zip file in the current folder, readable by everyone (`chmod a+r`), then, with the version of the server that made it or a later one:
+
+```bash
+docker compose stop
+docker compose run --rm -v "$PWD:/backup:ro" elzevir \
+  node server/dist/cli/restore-backup.js /backup/elzevir-20261224-101500.zip
+docker compose up -d
+```
+
+The archive is checked entirely before anything changes; add `--check` to stop there. The command refuses to run while the server is running, on a backup from a more recent version, or without enough free space: the unpacked backup has to fit next to the current data.
+
+- The replaced data is kept in `/data/avant-restauration-…`, shown at the end. Delete it once you have checked the server: `docker compose exec elzevir rm -r /data/avant-restauration-…`.
+- A backup without the book files leaves those already in `/data/books` in place, and says how many are missing.
+- Accounts go back to what they were: passwords, sessions and paired e-readers of that day work again, even those revoked since.
+
+On a new machine, do steps 1 and 2 without starting the server (`docker compose build`), then restore. `ADMIN_PASSWORD` is not needed: the accounts are in the backup.
+
+### By hand
+
+The whole volume can also be copied, with the server stopped:
 
 ```bash
 docker compose stop
@@ -101,9 +153,7 @@ docker compose run --rm --user root -v "$PWD:/backup" elzevir \
 docker compose start
 ```
 
-Keep the archive on another machine: it contains your books and the password hashes.
-
-To restore, **which erases the current data**:
+To restore that copy, **which erases the current data**:
 
 ```bash
 docker compose stop
@@ -131,5 +181,15 @@ The server updates its database when it starts, after copying it to `/data/elzev
 - Environment: the variables above. The image already sets `PORT=3000` and `DATA_DIR=/data`.
 - **Named volume mounted on `/data`**, before the first start. Without it, redeploying loses the library. The server runs as user 1000: a folder of the host mounted there must belong to it (`chown -R 1000:1000`).
 - Domain: container port `3000`, HTTPS enabled. Traefik, included in Dokploy, is the one proxy that `TRUST_PROXY=1` stands for.
+
+- After the first login, [remove `ADMIN_PASSWORD` and `ADMIN_USER`](#remove-the-initial-password) from the Environment tab.
+- **To restore a backup**: stop the application in Dokploy, copy the zip file to the host, then run on the host, with the names given by `docker volume ls` and `docker image ls`:
+
+  ```bash
+  docker run --rm -v <volume>:/data -v "$PWD:/backup:ro" <image> \
+    node server/dist/cli/restore-backup.js /backup/elzevir-20261224-101500.zip
+  ```
+
+  For a folder of the host, write its path instead of `<volume>`. Then start the application again.
 
 Step by step, in French: [`DEPLOY.md`](DEPLOY.md).

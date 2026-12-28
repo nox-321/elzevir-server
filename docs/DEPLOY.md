@@ -61,6 +61,7 @@ Ils se gèrent dans **Réglages → Comptes** (administrateurs) :
   sauvegardes et l'inventaire de la liseuse le refusent (`403`).
 - **Réinitialiser** ferme les sessions du compte. La clé de synchronisation ne change pas : la
   progression continue d'arriver. Seul le mot de passe du catalogue OPDS est à ressaisir sur la liseuse.
+  Une liseuse associée par code perd son accès, progression comprise : l'associer de nouveau.
   Si la liseuse est perdue, générer aussi une nouvelle clé (Réglages → Clé de synchronisation).
 - **Supprimer** : les livres que personne d'autre ne détient, corbeille comprise, sont **repris** par
   l'administrateur (défaut) ou **effacés** avec leurs fichiers ; les autres restent à leurs détenteurs. Étagères, progression,
@@ -132,6 +133,8 @@ Contenu du volume (à sauvegarder) — **vérifié sur le conteneur réel** :
 ```
 /data/elzevir.db  (+ -wal, -shm)   base SQLite
 /data/elzevir.avant-NNN.db         copie faite avant une migration (cf. §9), à supprimer une fois la version validée
+/data/backups/                      copies automatiques du serveur, si elles sont activées
+/data/avant-restauration-…/         données remplacées par une restauration, à supprimer une fois le serveur vérifié
 /data/session.secret               secret de signature des sessions
 /data/books/                       EPUB réécrits et CBZ, prolongés à chaque correction (source de vérité kosync)
 /data/covers/                      couvertures extraites
@@ -238,7 +241,18 @@ Utile si tu veux des déploiements reproductibles (image figée par SHA) plutôt
 
 SQLite tourne en **WAL** : copier uniquement `elzevir.db` peut donner une base incohérente.
 
-**Sauvegarde à froid (la plus sûre)**
+**Depuis le site** : Réglages → Sauvegarde du serveur, avec un compte administrateur. L'archive contient tout le volume utile
+(base, livres, couvertures, polices, modules, secret de session), serveur en marche ; les variables d'environnement sont à garder à
+part. Copie automatique possible dans `BACKUP_DIR` (`/data/backups` par défaut). Restauration, application **arrêtée** dans Dokploy,
+depuis l'hôte :
+```sh
+docker run --rm -v <volume ou /srv/elzevir/data>:/data -v "$PWD:/backup:ro" <image> \
+  node server/dist/cli/restore-backup.js /backup/elzevir-AAAAMMJJ-HHMMSS.zip   # --check : vérifie seulement
+```
+L'archive est vérifiée avant de toucher aux données, qui sont ensuite gardées dans `/data/avant-restauration-…`. Détails :
+[`INSTALL.md`](INSTALL.md#backup-and-restore) (en anglais).
+
+**Sauvegarde à froid du volume**
 ```sh
 docker stop <conteneur>
 tar czf elzevir-$(date +%F).tar.gz -C /srv/elzevir data

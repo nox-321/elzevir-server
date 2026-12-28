@@ -8,6 +8,8 @@ import type { PlainKey } from '../i18n/messages.js';
 import { HttpError } from '../lib/errors.js';
 import { requireHttps } from '../lib/https.js';
 import { createRequestLog } from '../opds/request-log.js';
+import { SERVER_VERSION } from '../lib/version.js';
+import type { DeviceAccessRepo } from '../repos/device-access.js';
 import type { DeviceIdentity } from '../repos/devices.js';
 import type { UsersRepo } from '../repos/users.js';
 import { userId } from './books.js';
@@ -15,6 +17,7 @@ import { userId } from './books.js';
 export interface DeviceRouterDeps {
   config: Pick<Config, 'opdsAllowHttp' | 'trustProxy'>;
   users: UsersRepo;
+  access: DeviceAccessRepo;
   /** Anti-bruteforce partagé avec le web et OPDS. */
   limiter: AttemptLimiter;
   /** Limite des envois, par utilisateur. */
@@ -26,7 +29,7 @@ export interface DeviceRouterDeps {
  * OPDS. `addRoutes` pose les routes ; toute autre adresse répond 404.
  */
 export function createDeviceRouter(
-  { config, users, limiter }: Omit<DeviceRouterDeps, 'uploadLimiter'>,
+  { config, users, access, limiter }: Omit<DeviceRouterDeps, 'uploadLimiter'>,
   httpsRequired: PlainKey,
   addRoutes: (router: Router) => void,
 ): Router {
@@ -38,7 +41,7 @@ export function createDeviceRouter(
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
-  router.use(createBasicAuth(users, limiter));
+  router.use(createBasicAuth(users, access, limiter));
 
   addRoutes(router);
 
@@ -50,6 +53,15 @@ export function createDeviceRouter(
   router.use(refuseUnreadable);
 
   return router;
+}
+
+/** Version du serveur, sous `/device/info` : pour la liseuse, et pour vérifier ses identifiants. */
+export function createDeviceInfoRouter(deps: Omit<DeviceRouterDeps, 'uploadLimiter'>): Router {
+  return createDeviceRouter(deps, 'device.httpsRequired', (router) => {
+    router.get('/', (_req, res) => {
+      res.json({ version: SERVER_VERSION });
+    });
+  });
 }
 
 /** Encodage inconnu, envoi interrompu, URL mal encodée : le gestionnaire commun en ferait une erreur 500. */
@@ -70,10 +82,10 @@ export function countUpload(uploadLimiter: AttemptLimiter, tooMany: PlainKey): R
   };
 }
 
-/** Compte de la requête, relu : il a pu être supprimé, et son identifiant réattribué, pendant la réception du corps. */
+/** Compte de la requête, relu : il a pu être supprimé, et son identifiant réattribué, ou l'accès de la liseuse révoqué, pendant la réception du corps. */
 export function currentUserId(req: Request, users: UsersRepo): number {
   const id = userId(req);
-  if (users.findById(id)?.username !== req.user?.username) throw new HttpError(401, 'auth.required');
+  if (users.findById(id)?.username !== req.user?.username || req.isAccessValid?.() === false) throw new HttpError(401, 'auth.required');
   return id;
 }
 

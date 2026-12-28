@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import { ApiError, api, formatError, type DeviceBackup, type DeviceInventory } from '../api';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { ApiError, api, backupFileUrl, formatError, type DeviceBackup, type DeviceInventory } from '../api';
 import { backupFileLabel, deviceLabel, groupBackupsByDevice, type DeviceGroup } from '../backups';
 import { focusById } from '../focus';
 import { capitalize, formatElapsed, formatFileSize, formatMoment } from '../format';
@@ -78,18 +78,41 @@ export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
     focusById('settings-devices');
   }
 
+  /** `null` : sauvegarde supprimée. */
+  function handleBackupChange(id: number, change: Partial<DeviceBackup> | null) {
+    setData(
+      (prev) =>
+        prev && {
+          ...prev,
+          backups: prev.backups.flatMap((backup) => (backup.id !== id ? [backup] : change ? [{ ...backup, ...change }] : [])),
+        },
+    );
+    if (change) return;
+    notify('info', t('backups.deleted'));
+    focusById('settings-devices');
+  }
+
   return groups.map((group) => (
-    <DeviceRow key={group.key} group={group} onForgotten={() => handleForgotten(group)} onUnauthorized={onUnauthorized} />
+    <DeviceRow
+      key={group.key}
+      group={group}
+      onForgotten={() => handleForgotten(group)}
+      onBackupChange={handleBackupChange}
+      onUnauthorized={onUnauthorized}
+    />
   ));
 }
+
+type BackupChange = (id: number, change: Partial<DeviceBackup> | null) => void;
 
 interface DeviceRowProps {
   group: DeviceGroup;
   onForgotten: () => void;
+  onBackupChange: BackupChange;
   onUnauthorized: () => void;
 }
 
-function DeviceRow({ group, onForgotten, onUnauthorized }: DeviceRowProps) {
+function DeviceRow({ group, onForgotten, onBackupChange, onUnauthorized }: DeviceRowProps) {
   const t = useTranslate();
   const { backups, inventory, model, device_id } = group;
   const label = deviceLabel(group);
@@ -133,7 +156,7 @@ function DeviceRow({ group, onForgotten, onUnauthorized }: DeviceRowProps) {
           <ul className="backup-list">
             {backups.map((backup) => (
               <li key={backup.id}>
-                <BackupDetails backup={backup} />
+                <BackupDetails backup={backup} onChange={onBackupChange} onUnauthorized={onUnauthorized} />
               </li>
             ))}
           </ul>
@@ -155,23 +178,125 @@ function DeviceRow({ group, onForgotten, onUnauthorized }: DeviceRowProps) {
   );
 }
 
-function BackupDetails({ backup }: { backup: DeviceBackup }) {
+interface BackupDetailsProps {
+  backup: DeviceBackup;
+  onChange: BackupChange;
+  onUnauthorized: () => void;
+}
+
+function BackupDetails({ backup, onChange, onUnauthorized }: BackupDetailsProps) {
+  const t = useTranslate();
+  const labelId = useId();
+  const deleteId = useId();
+  const [label, setLabel] = useState(backup.label ?? '');
+  const [asked, setAsked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const moment = capitalize(formatMoment(backup.created_at));
+  const name = backup.label ?? moment;
+
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await task();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onUnauthorized();
+      else setError(formatError(err));
+    }
+    setBusy(false);
+  }
+
+  function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(async () => {
+      const changed = await api.updateBackup(backup.id, { label });
+      setLabel(changed.label ?? '');
+      onChange(backup.id, { label: changed.label });
+    });
+  }
+
+  function togglePin() {
+    void run(async () => {
+      const { pinned } = await api.updateBackup(backup.id, { pinned: !backup.pinned });
+      onChange(backup.id, { pinned });
+    });
+  }
+
+  function remove() {
+    void run(async () => {
+      try {
+        await api.deleteBackup(backup.id, backup.pinned);
+      } catch (err) {
+        // Déjà supprimée depuis un autre appareil : le résultat voulu est atteint.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+      onChange(backup.id, null);
+    });
+  }
+
   return (
     <details>
       <summary>
         <span className="settings-row-text">
-          <span className="backup-date">{capitalize(formatMoment(backup.created_at))}</span>
+          <span className="backup-date">
+            <bdi>{name}</bdi>
+            {backup.pinned && <span className="backup-pinned">{t('backups.pinned')}</span>}
+          </span>
           <span className="settings-row-hint">
+            {backup.label && `${moment} · `}
             {formatFileSize(backup.size)} · KOReader <bdi>{backup.koreader_version}</bdi>
           </span>
         </span>
         <ChevronIcon />
       </summary>
       <ul className="backup-files">
-        {backup.files.map((name) => (
-          <li key={name}>{backupFileLabel(name)}</li>
+        {backup.files.map((file) => (
+          <li key={file}>{backupFileLabel(file)}</li>
         ))}
       </ul>
+      <div className="backup-manage">
+        <form className="field" onSubmit={rename} noValidate>
+          <label htmlFor={labelId}>{t('backups.label')}</label>
+          <div className="copy-row">
+            <input id={labelId} type="text" autoComplete="off" maxLength={40} value={label} onChange={(event) => setLabel(event.target.value)} />
+            <button type="submit" className="btn" disabled={busy || label.trim() === (backup.label ?? '')}>
+              {t('common.save')}
+            </button>
+          </div>
+        </form>
+        {asked ? (
+          <ConfirmActions
+            question={t(backup.pinned ? 'backups.deletePinnedQuestion' : 'backups.deleteQuestion', { name })}
+            detail={t('backups.deleteDetail')}
+            confirmLabel={t(backup.pinned ? 'backups.deletePinned' : 'common.delete')}
+            busyLabel={t('common.deleting')}
+            busy={busy}
+            onCancel={() => {
+              setAsked(false);
+              focusById(deleteId);
+            }}
+            onConfirm={remove}
+          />
+        ) : (
+          <div className="pairing-actions">
+            <button type="button" className="btn" disabled={busy} onClick={togglePin}>
+              {t(backup.pinned ? 'backups.unpin' : 'backups.pin')}
+            </button>
+            <a className="btn" href={backupFileUrl(backup.id)} download>
+              {t('backups.download')}
+            </a>
+            <button type="button" id={deleteId} className="btn btn-danger" disabled={busy} onClick={() => setAsked(true)}>
+              {t('common.delete')}
+            </button>
+          </div>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
     </details>
   );
 }

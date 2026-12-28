@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import type { Request } from 'express';
 import { HttpError } from '../lib/errors.js';
 
@@ -39,6 +40,21 @@ export class AttemptLimiter {
 
 export function clientKey(req: Request): string {
   return req.ip ?? 'inconnu';
+}
+
+/** Réseau du client : son adresse, ou son préfixe /64 en IPv6, où un seul abonné dispose de milliards d'adresses. */
+export function networkKey(req: Request): string {
+  const address = clientKey(req).replace(/^::ffff:(?=\d+\.)/i, '').replace(/%.*$/, '');
+  if (!isIPv6(address)) return address;
+  const [head = '', tail] = address.toLowerCase().split('::');
+  const groups = head === '' ? [] : head.split(':');
+  if (tail !== undefined) {
+    const last = tail === '' ? [] : tail.split(':');
+    // Une adresse IPv4 en fin d'adresse vaut deux groupes ; elle ne touche pas le préfixe.
+    const length = groups.length + last.length + (tail.includes('.') ? 1 : 0);
+    groups.push(...Array.from({ length: Math.max(0, 8 - length) }, () => '0'), ...last);
+  }
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 /** Lève une erreur 429 si l'adresse du client a dépassé le nombre d'échecs autorisé. */

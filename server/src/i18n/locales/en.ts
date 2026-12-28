@@ -114,11 +114,21 @@ export const en: Messages = {
   'kosync.bodyTooLarge': 'Request body too large (16 KB maximum).',
   'kosync.tooManyDocuments': 'Maximum number of synced documents reached ({max}).',
 
+  'device.httpsRequired': 'The e-reader connection requires HTTPS.',
   'device.jsonRequired': 'Content type “application/json” expected.',
   'device.browserRefused': 'This address is for the e-reader only.',
   'device.id': 'invalid identifier (32 hexadecimal digits expected).',
   'device.name': 'invalid name (1 to 40 characters expected).',
   'device.incompleteIdentity': 'The fields “device_id”, “name” and “model” go together.',
+
+  'pairing.httpsRequired': 'Pairing the e-reader requires an HTTPS connection.',
+  'pairing.tooManyRequests': 'Too many requests. Try again in a few minutes.',
+  'pairing.busy': 'Too many e-readers are being paired on this server. Try again in a minute.',
+  'pairing.gone': 'This code has expired or has already been used. Ask for a new one.',
+  'pairing.badCode': 'Unknown or expired code. Check it on the e-reader, or ask for a new one.',
+  'pairing.tooManyCodes': 'Too many incorrect codes. Try again in a few minutes.',
+  'pairing.tooManyDevices': 'Maximum number of paired e-readers reached ({max}): revoke the access of one first.',
+  'pairing.accessNotFound': 'Access not found.',
 
   'deviceBooks.httpsRequired': 'Sending books from the e-reader requires an HTTPS connection.',
   'deviceBooks.tooMany': 'Too many books sent. Try again in a few minutes.',
@@ -189,6 +199,13 @@ export const en: Messages = {
   'backup.fileCount': '1 to {max} files expected.',
   'backup.fileName': 'invalid file name.',
   'backup.objectExpected': 'JSON object expected.',
+  'backup.label': 'invalid characters.',
+  'backup.tooManyPinned': 'At most {max} pinned backups: unpin one first.',
+  'backup.pinned': 'This backup is pinned. Refresh the page, then confirm again.',
+  'serverBackup.running': 'A server backup is already in progress. Try again once it is finished.',
+  'serverBackup.space': 'Not enough disk space on the server: {needed} MB needed, {free} MB free.',
+  'serverBackup.badTicket': 'This download link has expired or has already been used.',
+  'serverBackup.notFound': 'Backup not found.',
   'backup.fileDefect': '“{name}”: {defect}',
 
   'opds.httpsRequired':

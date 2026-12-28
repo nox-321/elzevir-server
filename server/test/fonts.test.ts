@@ -106,7 +106,7 @@ describe('Polices de la liseuse', () => {
     const { id } = added.body as { id: number };
 
     const sha256 = createHash('sha256').update(font).digest('hex');
-    expect(await list()).toEqual({ format: 1, fonts: [{ id, name: 'Ma-police.ttf', size: font.length, sha256 }] });
+    expect(await list()).toEqual({ format: 1, fonts: [{ id, name: 'Ma-police.ttf', family: expect.any(String), style: expect.any(String), size: font.length, sha256 }] });
     const file = await device(`/${id}`);
     expect(file.status).toBe(200);
     expect(file.headers.get('content-length')).toBe(String(font.length));

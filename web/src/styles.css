@@ -2505,7 +2505,39 @@ button.book-title-btn:hover .book-title {
   accent-color: var(--accent);
 }
 
-/* Jetons d'envoi, modules et polices */
+/* Association d'une liseuse */
+
+.pairing-code {
+  max-width: 14rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.pairing-found {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.pairing-found bdi {
+  display: block;
+}
+
+.pairing-actions a.btn {
+  text-decoration: none;
+}
+
+.pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Jetons d'envoi, accès des liseuses, modules et polices */
 
 .token-list,
 .module-log {
@@ -2710,6 +2742,25 @@ button.book-title-btn:hover .book-title {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text);
+}
+
+.backup-date {
+  overflow-wrap: anywhere;
+}
+
+.backup-pinned {
+  margin-inline-start: 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.backup-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 1rem;
 }
 
 .backup-files {

@@ -64,6 +64,28 @@ export interface ProviderToken {
   last_used_at: number | null;
 }
 
+/** Document d'une sauvegarde de liseuse, à enregistrer par le navigateur. */
+export const backupFileUrl = (id: number): string => `/api/backups/${id}/file`;
+
+/** Accès d'une liseuse associée par code, sans sa valeur. Dates en secondes (epoch). */
+export interface DeviceAccess {
+  id: number;
+  name: string;
+  model: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+/** Liseuse qui affiche un code et attend d'être confirmée. */
+export interface PendingPairing {
+  name: string;
+  model: string;
+  /** Secondes. */
+  expires_in: number;
+  /** Elle a déjà un accès à ce compte : il sera remplacé. */
+  replaces: boolean;
+}
+
 /** Police du compte, installée sur ses liseuses par le module KOReader. */
 export interface DeviceFont {
   id: number;
@@ -394,6 +416,38 @@ export interface DeviceBackup extends DeviceSource {
   size: number;
   /** Noms des fichiers de réglages, sans leur contenu. */
   files: string[];
+  label: string | null;
+  /** Épinglée : jamais effacée par la rotation. */
+  pinned: boolean;
+}
+
+export type BackupSchedule = 'off' | 'daily' | 'weekly';
+
+export interface ServerBackupSettings {
+  schedule: BackupSchedule;
+  /** Copies automatiques conservées. */
+  keep: number;
+  /** `false` : sans les fichiers des livres. */
+  books: boolean;
+}
+
+export interface ServerBackupCopy {
+  name: string;
+  size: number;
+  /** Epoch en secondes. */
+  created_at: number;
+  books: boolean;
+}
+
+export interface ServerBackupOverview {
+  settings: ServerBackupSettings;
+  running: boolean;
+  copies: ServerBackupCopy[];
+  last_success_at: number | null;
+  failure: { code: 'space' | 'folder' | 'failed'; at: number } | null;
+  folder: { path: string; same_volume: boolean; free: number };
+  /** Tailles avant compression, en octets. */
+  size: { full: number; without_books: number };
 }
 
 /** Dernier inventaire d'une liseuse, compté en fichiers. */
@@ -571,6 +625,32 @@ export const api = {
 
   revokeProviderToken(id: number): Promise<void> {
     return requestJson<void>(`/api/provider-tokens/${id}`, { method: 'DELETE' });
+  },
+
+  /** `code` tel que saisi : le serveur ignore la casse, les espaces et les tirets. */
+  findPairing(code: string): Promise<PendingPairing> {
+    return requestJson<PendingPairing>('/api/device-pairings/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  /** La liseuse reçoit son accès quelques secondes plus tard : il apparaît alors dans `listDeviceAccesses`. */
+  confirmPairing(code: string): Promise<Pick<PendingPairing, 'name' | 'model'>> {
+    return requestJson<Pick<PendingPairing, 'name' | 'model'>>('/api/device-pairings/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  listDeviceAccesses(): Promise<DeviceAccess[]> {
+    return requestJson<DeviceAccess[]>('/api/device-tokens');
+  },
+
+  revokeDeviceAccess(id: number): Promise<void> {
+    return requestJson<void>(`/api/device-tokens/${id}`, { method: 'DELETE' });
   },
 
   listFonts(): Promise<DeviceFont[]> {
@@ -832,6 +912,44 @@ export const api = {
   /** La plus récente d'abord. */
   listBackups(): Promise<DeviceBackup[]> {
     return requestJson<DeviceBackup[]>('/api/backups');
+  },
+
+  updateBackup(id: number, change: Partial<Pick<DeviceBackup, 'pinned'> & { label: string }>): Promise<Pick<DeviceBackup, 'label' | 'pinned'>> {
+    return requestJson<Pick<DeviceBackup, 'label' | 'pinned'>>(`/api/backups/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+  },
+
+  /** `pinned` : la personne sait que la sauvegarde est épinglée ; sinon le serveur refuse d'en supprimer une. */
+  deleteBackup(id: number, pinned: boolean): Promise<void> {
+    return requestJson<void>(`/api/backups/${id}${pinned ? '?pinned=true' : ''}`, { method: 'DELETE' });
+  },
+
+  getServerBackups(): Promise<ServerBackupOverview> {
+    return requestJson<ServerBackupOverview>('/api/server-backups');
+  },
+
+  configureServerBackups(settings: ServerBackupSettings): Promise<ServerBackupSettings> {
+    return requestJson<ServerBackupSettings>('/api/server-backups/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+  },
+
+  /** Adresse à usage unique d'une nouvelle sauvegarde (`books`) ou d'une copie automatique (`name`). */
+  prepareServerBackup(password: string, download: { books: boolean } | { name: string }): Promise<{ url: string }> {
+    return requestJson<{ url: string }>('/api/server-backups/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, ...download }),
+    });
+  },
+
+  deleteServerBackup(name: string): Promise<void> {
+    return requestJson<void>(`/api/server-backups/copies/${encodeURIComponent(name)}`, { method: 'DELETE' });
   },
 
   /** La plus récemment vue d'abord. */

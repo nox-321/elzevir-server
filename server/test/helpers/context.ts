@@ -16,6 +16,7 @@ import type { EpubContext } from '../../src/epub/types.js';
 import { AnnotationsRepo } from '../../src/repos/annotations.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
+import { DeviceAccessRepo } from '../../src/repos/device-access.js';
 import { FontsRepo } from '../../src/repos/fonts.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
 import type { ModuleManager, ModuleTimings } from '../../src/modules/manager.js';
@@ -24,6 +25,7 @@ import { ProgressRepo } from '../../src/repos/progress.js';
 import { ProviderTokensRepo } from '../../src/repos/provider-tokens.js';
 import { ShelvesRepo } from '../../src/repos/shelves.js';
 import { StatisticsRepo } from '../../src/repos/statistics.js';
+import { ServerBackups, type ServerBackupsOptions } from '../../src/server-backup/service.js';
 import { UsersRepo } from '../../src/repos/users.js';
 
 export const ADMIN_USER = 'admin';
@@ -41,6 +43,7 @@ export interface TestContext {
   limiter: AttemptLimiter;
   epub: EpubContext;
   modules: ModuleManager;
+  serverBackups: ServerBackups;
   app: Express;
   adminId: number;
   memberId: number;
@@ -51,7 +54,7 @@ export interface TestContext {
 /** Instance complète (base SQLite sur fichier temporaire, serveur HTTP sur un port libre). */
 export async function createTestContext(
   envOverrides: Record<string, string> = {},
-  { moduleTimings, ...overrides }: Partial<AppDeps> & { moduleTimings?: Partial<ModuleTimings> } = {},
+  { moduleTimings, backupOptions, ...overrides }: Partial<AppDeps> & { moduleTimings?: Partial<ModuleTimings>; backupOptions?: ServerBackupsOptions } = {},
 ): Promise<TestContext> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'elzevir-test-'));
   const config = loadConfig({
@@ -74,13 +77,17 @@ export async function createTestContext(
   });
   const books = new BooksRepo(db);
   const shelves = new ShelvesRepo(db);
-  const sessions = new SessionService(db, SessionService.loadSecret(config.dataDir), config.sessionTtlDays);
+  const secret = SessionService.loadSecret(config.dataDir);
+  const sessions = new SessionService(db, secret, config.sessionTtlDays);
   const limiter = new AttemptLimiter();
   const progress = new ProgressRepo(db);
   const modules = createModules({ config, users, books, progress }, new ModulesRepo(db), moduleTimings);
+  const serverBackups = new ServerBackups({ config, db }, backupOptions);
   const app = createApp({
+    serverBackups,
     config,
     users,
+    deviceAccess: new DeviceAccessRepo(db, secret),
     books,
     shelves,
     sessions,
@@ -109,12 +116,14 @@ export async function createTestContext(
     sessions,
     limiter,
     modules,
+    serverBackups,
     app,
     adminId,
     memberId: member.id,
     epub: { tmpDir: config.tmpDir, booksDir: config.booksDir, coversDir: config.coversDir, books },
     baseUrl: `http://127.0.0.1:${port}`,
     close: async () => {
+      await serverBackups.stop();
       await modules.shutdown();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       db.close();

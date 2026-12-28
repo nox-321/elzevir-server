@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { LANGUAGE_CODES, findLanguage, type LanguageCode } from './i18n/languages.js';
+import { isInsideBackup } from './server-backup/content.js';
 import { LIBRARY_MODES, type LibraryMode } from './repos/library.js';
 
 export class ConfigError extends Error {
@@ -20,6 +21,8 @@ export interface Config {
   fontsDir: string;
   /** Code et données des modules installés. */
   modulesDir: string;
+  /** Copies automatiques du serveur entier (défaut : `DATA_DIR/backups`). */
+  backupDir: string;
   /** Autorise l'installation et le chargement de modules : du code exécuté dans le serveur (défaut : false). */
   modulesEnabled: boolean;
   databasePath: string;
@@ -95,6 +98,12 @@ function emptyToNull(value: string | undefined): string | null {
   return value !== undefined && value.trim() !== '' ? value : null;
 }
 
+function parseBackupDir(raw: string | undefined, dataDir: string): string {
+  const folder = path.resolve(raw?.trim() || path.join(dataDir, 'backups'));
+  if (isInsideBackup(dataDir, folder)) throw new ConfigError('BACKUP_DIR ne peut pas être dans un dossier sauvegardé (books, covers, fonts, modules) ni dans tmp.');
+  return folder;
+}
+
 /** Lit la configuration depuis les variables d'environnement. */
 export function loadConfig(env: NodeJS.ProcessEnv, webDirCandidate?: string): Config {
   const dataDir = path.resolve(env['DATA_DIR']?.trim() || './data');
@@ -108,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, webDirCandidate?: string): Co
     coversDir: path.join(dataDir, 'covers'),
     fontsDir: path.join(dataDir, 'fonts'),
     modulesDir: path.join(dataDir, 'modules'),
+    backupDir: parseBackupDir(env['BACKUP_DIR'], dataDir),
     modulesEnabled: parseBoolean('MODULES_ENABLED', env['MODULES_ENABLED'], false),
     databasePath: path.join(dataDir, 'elzevir.db'),
     adminUser: emptyToNull(env['ADMIN_USER']?.trim()),

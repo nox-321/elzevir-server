@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { HttpError } from '../lib/errors.js';
+import type { DeviceAccessRepo } from '../repos/device-access.js';
 import type { UsersRepo } from '../repos/users.js';
 import { AttemptLimiter, assertNotBlocked, clientKey } from './bruteforce.js';
 import type { AuthUser } from './session.js';
@@ -28,13 +29,19 @@ export function kosyncUsername(req: Request): string | null {
   return raw ? Buffer.from(raw, 'latin1').toString('utf8') : null;
 }
 
-/** Middleware kosync : `x-auth-user` + `x-auth-key` (MD5 de la clé saisie dans KOReader) comparé à `users.sync_key_md5`. */
-export function createKosyncAuth(users: UsersRepo, limiter: AttemptLimiter): RequestHandler {
+/** Middleware kosync : `x-auth-user` + `x-auth-key` (MD5 de la clé saisie dans KOReader) comparé à `users.sync_key_md5`, ou MD5 de l'accès d'une liseuse associée. */
+export function createKosyncAuth(users: UsersRepo, access: DeviceAccessRepo, limiter: AttemptLimiter): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction): void => {
     assertNotBlocked(limiter, req);
     const username = kosyncUsername(req);
     const key = req.get('x-auth-key');
     const user = username ? users.findByUsername(username) : undefined;
+    const holder = username && key ? access.authenticateSync(username, key) : undefined;
+    if (holder) {
+      req.user = holder.user;
+      next();
+      return;
+    }
     const valid = user !== undefined && key !== undefined && constantTimeEquals(key.toLowerCase(), user.sync_key_md5.toLowerCase());
     if (!user || !valid) {
       limiter.recordFailure(clientKey(req));

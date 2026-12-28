@@ -12,7 +12,9 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
 - **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar and books finished. Private to each account.
 - **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
-- **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists the latest backups, and the plugin restores them.
+- **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists them, where you can name, pin, download or delete them, and the plugin restores them.
+- **Pairing with a code**: connect an e-reader by entering in the web app the code it shows, without typing a password on it. Each e-reader gets its own access, which you can revoke (companion plugin 1.5.0 or later).
+- **Backup of the whole server**: an administrator downloads everything in one zip file, settings and modules included, or schedules automatic copies.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries with book-by-book sharing, or one common library.
 - **Books from other programs**: a script can [send books](docs/PROVIDER-API.md) with a token that does nothing else, and optional [modules](docs/MODULES.md) can fetch them from inside the server, on their own or from a search panel in the settings.

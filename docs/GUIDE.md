@@ -24,7 +24,7 @@ The web interface is available in French and English; more languages can be adde
 - List or grid view, light and dark themes, mobile and desktop.
 - **Web reader**: table of contents, text size, paginated or scrolled, resume where you left off. Scripts embedded in books are blocked.
 - **Comics in the web reader**: one page at a time, fetched from the server as you read, so the whole file is never downloaded. Fit to width or height, left to right or right to left (from `ComicInfo.xml`, or chosen for each book in that browser), next page loaded ahead. Turn pages with a tap on either side, a swipe, the keyboard or the page slider.
-- View of your **e-reader backups**.
+- Your **e-reader backups**: name, pin, download or delete them. A pinned backup is never deleted automatically (10 at most per account).
 - **On the e-reader**: marker, filter and book details show which books are actually on each e-reader, as of its last inventory.
 - **Highlights**: the passages you highlight and the notes you take on the e-reader, by book, with search and Markdown export; the first ones also appear in the book's details.
 - **Statistics**: time read, calendar of reading days, time per book and books finished, year by year, as measured by the e-reader.
@@ -35,6 +35,7 @@ The web interface is available in French and English; more languages can be adde
 - **Send to e-reader**: flagged books are downloaded at the next sync, then unflagged. An interrupted comic (CBZ) resumes where it stopped, unless it was corrected in the meantime (companion plugin 1.2.1 or later).
 - **Next volume, automatically** (off by default, per account: Settings → E-reader): when you finish a book in a series, on the e-reader, in the web reader or by hand, the next volume is flagged for the e-reader. Nothing happens if it is missing (after volume 2, volume 4 is not sent instead of 3), already started, finished or archived, or already on one of your e-readers. This is done once per finished book: if you unflag the next volume, it stays unflagged.
 - **Progress sync** (kosync): the e-reader reports its position and Elzevir derives the book's state. The web reader picks it up; web positions are not sent to the e-reader, except for comics (CBZ), whose pages are plain numbers: KOReader then offers to go to the page you reached in the browser, according to its own sync settings.
+- **Pairing with a code**: Settings → E-reader → Pair an e-reader. The e-reader receives its own access to the catalog, the companion plugin's data and progress sync, never to the web app. Paired e-readers are listed there and can be revoked (20 at most per account).
 - **Settings backups**: stores the KOReader settings sent by the [companion plugin](#companion-plugin), without passwords.
 - **Inventory**: the companion plugin reports which books are on the e-reader, as fingerprints only (no title or file name). Nothing is sent or deleted as a result.
 - **Highlights and reading time**: sent by the companion plugin (1.2.1 or later) at each sync, one way: nothing changes on the e-reader. Removing a highlight there removes it here; removing the book does not. Several e-readers do not erase each other. Only you can see them, even for a shared book.
@@ -73,19 +74,29 @@ In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory, hi
 |---|---|
 | `ADMIN_USER`, `ADMIN_PASSWORD` | account created on first start |
 | `DATA_DIR` | database, books, covers and fonts (`/data` in Docker, **back it up**) |
+| `BACKUP_DIR` | folder of the automatic copies of the server (`DATA_DIR/backups` by default) |
 | `TRUST_PROXY` | number of proxies in front of the app (1 behind Traefik) |
 | `DEFAULT_LANGUAGE` | `fr` (default) or `en`: OPDS catalog and e-reader messages, for accounts whose language is set to automatic |
 | `LIBRARY_MODE` | `private` (default): separate libraries, sharing book by book. `shared`: one library for all accounts. See [Sharing](#sharing) |
 | `MODULES_ENABLED` | `false` (default) or `true`: allows [modules](MODULES.md), code that runs inside the server |
 | `GOOGLE_BOOKS_API_KEY` | optional; without it, only Open Library is queried |
 
-`ADMIN_USER` and `ADMIN_PASSWORD` are only read while the database has no account: changing or deleting that account later is never undone by a restart.
+`ADMIN_USER` and `ADMIN_PASSWORD` are only read while the database has no account: changing or deleting that account later is never undone by a restart. Once the account exists, remove both from the environment ([how](INSTALL.md#remove-the-initial-password)).
 
 ### Accounts
 
-An administrator creates the other accounts in Settings → Accounts. Elzevir generates a **temporary password**, shown once; the user has to replace it at first login, and the OPDS catalog, backups and inventory refuse it until then. Resetting a password works the same way and closes the user's sessions. The e-reader keeps syncing progress (its sync key is unchanged), but its OPDS catalog needs the new password.
+An administrator creates the other accounts in Settings → Accounts. Elzevir generates a **temporary password**, shown once; the user has to replace it at first login, and the OPDS catalog, backups and inventory refuse it until then. Resetting a password works the same way and closes the user's sessions. The e-reader keeps syncing progress (its sync key is unchanged), but its OPDS catalog needs the new password. E-readers [paired with a code](COMPANION.md#pairing-with-a-code) lose their access whenever the password is changed or reset, and have to be paired again.
 
 Nobody can reset, demote or delete their own account from that screen, so at least one administrator always remains.
+
+### Server backup
+
+Administrators find it in Settings → Server backup:
+
+- **Download a backup**: the whole server in one zip file, made while it runs, after confirming the password. "Without the book files" is much smaller, but books cannot be restored from it.
+- **Automatic copy**: off by default, daily or weekly, with the number of copies to keep (3 by default). They go to `BACKUP_DIR`; on the same disk as the data, they do not protect against losing that disk.
+
+The file contains the password hashes and the modules' secrets: keep it safe. Restoring is done from the command line, see [`INSTALL.md`](INSTALL.md#backup-and-restore).
 
 ### Sharing
 
@@ -110,7 +121,7 @@ Any e-reader running KOReader works with its built-in OPDS and "Progress sync" p
 
 [**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, the inventory of the books on the e-reader, your highlights and reading time, and your fonts. Installation is described in its repository.
 
-It uses the server's login and sync key, the `/opds/recent` feed, kosync, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received`, `/device/books` and `/device/fonts`: see [`COMPANION.md`](COMPANION.md).
+It uses the server's login and sync key, or [pairing with a code](COMPANION.md#pairing-with-a-code) (`/device/pair`), the `/opds/recent` feed, kosync, `/device/info`, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received`, `/device/books` and `/device/fonts`: see [`COMPANION.md`](COMPANION.md).
 
 ## Development
 

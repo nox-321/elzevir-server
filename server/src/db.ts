@@ -38,7 +38,7 @@ function hasTable(db: Db, name: string): boolean {
   return row !== undefined;
 }
 
-function listMigrationFiles(migrationsDir: string): string[] {
+export function listMigrationFiles(migrationsDir = MIGRATIONS_DIR): string[] {
   return readdirSync(migrationsDir)
     .filter((file) => file.endsWith('.sql'))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

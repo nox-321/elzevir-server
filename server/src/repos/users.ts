@@ -155,7 +155,7 @@ export class UsersRepo {
     return run.immediate();
   }
 
-  /** Pose un mot de passe temporaire et ferme toutes les sessions du compte. La clé de synchronisation ne change pas. */
+  /** Pose un mot de passe temporaire et ferme toutes les sessions du compte ; un déclencheur révoque l'accès de ses liseuses associées. La clé de synchronisation ne change pas. */
   resetPassword(actorId: number, id: number, passwordHash: string): AccountSummary {
     const run = this.db.transaction((): AccountSummary => {
       this.assertManageable(actorId, id);

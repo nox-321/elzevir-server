@@ -115,11 +115,21 @@ export const fr = {
   'kosync.bodyTooLarge': 'Corps de requête trop volumineux (16 ko maximum).',
   'kosync.tooManyDocuments': 'Nombre maximal de documents synchronisés atteint ({max}).',
 
+  'device.httpsRequired': 'La connexion de la liseuse exige HTTPS.',
   'device.jsonRequired': 'Type de contenu « application/json » attendu.',
   'device.browserRefused': 'Cette adresse est réservée à la liseuse.',
   'device.id': 'identifiant invalide (32 chiffres hexadécimaux attendus).',
   'device.name': 'nom invalide (1 à 40 caractères attendus).',
   'device.incompleteIdentity': 'Les champs « device_id », « name » et « model » vont ensemble.',
+
+  'pairing.httpsRequired': "L'association de la liseuse exige une connexion HTTPS.",
+  'pairing.tooManyRequests': 'Trop de demandes. Réessayez dans quelques minutes.',
+  'pairing.busy': "Trop d'associations sont en cours sur ce serveur. Réessayez dans une minute.",
+  'pairing.gone': 'Ce code a expiré ou a déjà servi. Demandez-en un autre.',
+  'pairing.badCode': 'Code inconnu ou expiré. Vérifiez-le sur la liseuse, ou demandez-en un autre.',
+  'pairing.tooManyCodes': 'Trop de codes incorrects. Réessayez dans quelques minutes.',
+  'pairing.tooManyDevices': "Nombre maximal de liseuses associées atteint ({max}) : révoquez l'accès de l'une d'elles.",
+  'pairing.accessNotFound': 'Accès introuvable.',
 
   'deviceBooks.httpsRequired': "L'envoi de livres depuis la liseuse exige une connexion HTTPS.",
   'deviceBooks.tooMany': 'Trop de livres envoyés. Réessayez dans quelques minutes.',
@@ -190,6 +200,13 @@ export const fr = {
   'backup.fileCount': '1 à {max} fichiers attendus.',
   'backup.fileName': 'nom de fichier invalide.',
   'backup.objectExpected': 'objet JSON attendu.',
+  'backup.label': 'caractères invalides.',
+  'backup.tooManyPinned': 'Au plus {max} sauvegardes épinglées : désépinglez-en une d’abord.',
+  'backup.pinned': 'Cette sauvegarde est épinglée. Actualisez la page, puis confirmez de nouveau.',
+  'serverBackup.running': 'Une sauvegarde du serveur est déjà en cours. Réessayez quand elle sera terminée.',
+  'serverBackup.space': 'Espace disque insuffisant sur le serveur : {needed} Mo nécessaires, {free} Mo libres.',
+  'serverBackup.badTicket': 'Ce lien de téléchargement a expiré ou a déjà servi.',
+  'serverBackup.notFound': 'Sauvegarde introuvable.',
   'backup.fileDefect': '« {name} » : {defect}',
 
   'opds.httpsRequired':

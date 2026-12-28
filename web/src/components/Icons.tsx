@@ -188,6 +188,15 @@ export function DeviceIcon({ size = 18, className }: IconProps) {
   );
 }
 
+export function SendIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M21 4 3 10.5l7.5 3L14 21Z" />
+      <path d="M21 4 10.5 13.5" />
+    </svg>
+  );
+}
+
 export function SelectIcon({ size = 20, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>

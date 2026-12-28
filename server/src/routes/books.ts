@@ -12,6 +12,7 @@ import { HttpError } from '../lib/errors.js';
 import { allowLongReception } from '../lib/reception.js';
 import { parseWith } from '../lib/validate.js';
 import { BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
+import { MAX_DEVICE_TOKENS, type DeviceAccessRepo } from '../repos/device-access.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
 import type { BookProgress, ProgressRepo } from '../repos/progress.js';
 import type { BookShelfRef, ShelvesRepo } from '../repos/shelves.js';
@@ -147,7 +148,13 @@ const patchSchema = z
 
 const statusSchema = z.object({ status: z.enum(BOOK_STATUSES) });
 
-const syncSchema = z.object({ enabled: z.boolean() });
+const syncSchema = z.object({
+  enabled: z.boolean(),
+  /** Accès des liseuses visées (`GET /api/device-tokens`) ; absent, toutes. */
+  devices: z.array(z.number().int().positive()).min(1).max(MAX_DEVICE_TOKENS).optional(),
+  /** Rétablit un envoi annulé : ce n'est pas un nouveau choix à proposer la prochaine fois. */
+  undo: z.boolean().optional(),
+});
 
 const shareSchema = z.strictObject({ shared: z.boolean() });
 
@@ -175,13 +182,21 @@ export interface BooksRouterDeps {
   shelves: ShelvesRepo;
   progress: ProgressRepo;
   inventories: InventoriesRepo;
+  access: DeviceAccessRepo;
   epub: EpubContext;
 }
 
-export function createBooksRouter({ books, shelves, progress, inventories, epub }: BooksRouterDeps): Router {
+export function createBooksRouter({ books, shelves, progress, inventories, access, epub }: BooksRouterDeps): Router {
   const router = Router();
 
   const upload = createBookUpload(epub.tmpDir);
+
+  /** Liseuses reconnues du compte, et dernier choix d'envoi : de quoi proposer la suite. */
+  const sending = (owner: number) => ({
+    send_devices: access.list(owner).map(({ id, name, model }) => ({ id, name, model })),
+    send_choice: books.lastSendChoice(owner),
+  });
+  const targets = (owner: number, id: number) => ({ send_targets: books.mapSendTargets(owner, [id]).get(id) ?? [] });
 
   router.get('/', (req, res) => {
     const owner = userId(req);
@@ -201,17 +216,20 @@ export function createBooksRouter({ books, shelves, progress, inventories, epub 
     const ids = page.items.map((book) => book.id);
     const shelvesMap = shelves.mapShelvesByBookIds(owner, ids);
     const progressMap = progress.mapByBookIds(owner, ids);
-    const devicesMap = inventories.mapByBookIds(owner, ids);
+    const present = books.listPresent(owner, ids);
+    const targetsMap = books.mapSendTargets(owner, ids);
     res.json({
       items: page.items.map((book) => ({
         ...toPublicBook(book, shelvesMap.get(book.id) ?? []),
         progress: toPublicProgress(progressMap.get(book.id)),
-        on_device: devicesMap.has(book.id),
+        on_device: present.has(book.id),
+        send_targets: targetsMap.get(book.id) ?? [],
       })),
       total: page.total,
       page: page.page,
       perPage: page.perPage,
-      has_inventory: inventories.hasAny(owner),
+      has_device: inventories.knowsDevice(owner),
+      ...sending(owner),
     });
   });
 
@@ -235,7 +253,11 @@ export function createBooksRouter({ books, shelves, progress, inventories, epub 
       ...toPublicBook(book, bookShelves),
       hashes: books.listHashes(owner, id),
       progress: toPublicProgress(progress.latestForBook(owner, id)),
+      on_device: books.listPresent(owner, [id]).has(id),
+      ...targets(owner, id),
       devices: inventories.mapByBookIds(owner, [id]).get(id) ?? [],
+      has_device: inventories.knowsDevice(owner),
+      ...sending(owner),
     });
   });
 
@@ -275,12 +297,13 @@ export function createBooksRouter({ books, shelves, progress, inventories, epub 
   router.patch('/:id/sync', (req, res) => {
     const owner = userId(req);
     const id = bookId(req);
-    const { enabled } = parseWith(syncSchema, req.body);
-    if (!books.setSyncEnabled(owner, id, enabled)) throw new HttpError(404, 'book.notFound');
+    const { enabled, devices = null, undo } = parseWith(syncSchema, req.body);
+    if (!books.setSyncEnabled(owner, id, enabled, devices)) throw new HttpError(404, 'book.notFound');
+    if (enabled && !undo) books.saveSendChoice(owner, devices);
     const updated = books.findById(owner, id);
     if (!updated) throw new HttpError(404, 'book.notFound');
     const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
-    res.json(toPublicBook(updated, bookShelves));
+    res.json({ ...toPublicBook(updated, bookShelves), ...targets(owner, id) });
   });
 
   router.patch('/:id/share', (req, res) => {

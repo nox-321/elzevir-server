@@ -179,6 +179,8 @@ export const fr = {
   'inventory.hash': 'empreinte invalide (32 chiffres hexadécimaux attendus).',
   'inventory.notFound': 'Liseuse introuvable.',
 
+  'send.unknownDevice': "Cette liseuse n'est plus associée. Rechargez la page.",
+
   'receipt.httpsRequired': "L'accusé de réception de la liseuse exige une connexion HTTPS.",
   'receipt.tooMany': "Trop d'accusés de réception envoyés. Réessayez dans quelques minutes.",
 

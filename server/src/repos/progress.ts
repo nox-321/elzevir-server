@@ -3,6 +3,7 @@ import { msg } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { LIBRARY, VISIBLE_ENTRY } from './library.js';
 import { flagNextVolume } from './next-volume.js';
+import type { DeviceView } from './sends.js';
 
 /** Nombre maximal de documents suivis par utilisateur. */
 export const MAX_DOCUMENTS_PER_USER = 5_000;
@@ -239,9 +240,10 @@ export class ProgressRepo {
 
   /**
    * Enregistre un envoi de la liseuse et fait avancer l'état du livre correspondant, dans une seule transaction.
-   * Un document inconnu est accepté ; `403` au-delà de `maxDocuments` documents pour l'utilisateur.
+   * Un document inconnu est accepté ; `403` au-delà de `maxDocuments` documents pour l'utilisateur. `view` : liseuse d'où vient
+   * l'envoi ; un livre terminé lui fait envoyer le tome suivant.
    */
-  record(userId: number, entry: ProgressRecord): void {
+  record(userId: number, entry: ProgressRecord, view: DeviceView = null): void {
     const run = this.db.transaction((): void => {
       if (!this.findDocument(userId, entry.document) && this.countDocuments(userId) >= this.maxDocuments) {
         throw new HttpError(403, msg('kosync.tooManyDocuments', { max: this.maxDocuments }));
@@ -253,7 +255,7 @@ export class ProgressRepo {
         )
         .run(userId, entry.document, entry.progress, entry.percentage, entry.device, entry.device_id, entry.updated_at);
       const bookId = this.findBookId(userId, entry.document);
-      if (bookId !== undefined && this.advanceStatus(userId, bookId, entry.percentage) === 'read') flagNextVolume(this.db, userId, bookId);
+      if (bookId !== undefined && this.advanceStatus(userId, bookId, entry.percentage) === 'read') flagNextVolume(this.db, userId, bookId, view);
     });
     run();
   }

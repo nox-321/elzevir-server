@@ -75,6 +75,20 @@ export function formatSentAt(sentAt: string): string {
   return t('device.sentAt', { date: formatSqlDate(sentAt, 'numeric') });
 }
 
+/** « Reçu le 23/12/2026 ». */
+export function formatTargetReceived(receivedAt: number): string {
+  return t('send.received', { date: formatNumericDate(new Date(receivedAt * 1000)) });
+}
+
+/** « En attente depuis 10 h 12 », ou « depuis le 27/12/2026 » si la demande n'est pas du jour. */
+export function formatPendingSince(queuedAt: number | null, now = new Date()): string {
+  if (queuedAt === null) return t('send.pending');
+  const date = new Date(queuedAt * 1000);
+  return date.toDateString() === now.toDateString()
+    ? t('send.pendingSince', { time: formatTime(date) })
+    : t('send.pendingSinceDate', { date: formatNumericDate(date) });
+}
+
 /** « Sur Vivlio InkPad 4 · vu le 23/12/2026 ». */
 export function formatSighting({ device, seen_at }: { device: string; seen_at: number }): string {
   return t('device.seenOn', { device, date: formatNumericDate(new Date(seen_at * 1000)) });

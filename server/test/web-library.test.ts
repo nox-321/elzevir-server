@@ -9,9 +9,10 @@ let selection: any;
 let uploads: any;
 let layers: any;
 let format: any;
+let sending: any;
 
 beforeAll(async () => {
-  [selection, uploads, layers, format] = await Promise.all(['selection.ts', 'uploads.ts', 'layers.ts', 'format.ts'].map(load));
+  [selection, uploads, layers, format, sending] = await Promise.all(['selection.ts', 'uploads.ts', 'layers.ts', 'format.ts', 'sending.ts'].map(load));
 });
 
 const book = (id: number) => ({ id, title: `Livre ${id}` });
@@ -31,8 +32,41 @@ describe('sélection multiple', () => {
   it('annonce les succès complets et partiels', () => {
     expect(selection.selectionTitle(1)).toBe('1 sélectionné');
     expect(selection.selectionTitle(2)).toBe('2 sélectionnés');
-    expect(selection.bulkMessage({ kind: 'sync', enabled: true }, 5, 5)).toBe('5 livres marqués pour la liseuse');
+    expect(selection.bulkMessage({ kind: 'sync', enabled: true }, 5, 5)).toBe('5 livres seront envoyés à la liseuse');
     expect(selection.bulkMessage({ kind: 'trash' }, 4, 5)).toBe('4 sur 5 livres mis à la corbeille');
+  });
+
+  it('n’envoie que ce qui n’est pas déjà en attente, et n’annule que ce qui l’est', () => {
+    const books = [{ ...book(1), sync_enabled: true }, { ...book(2), sync_enabled: false }];
+    const concerned = (enabled: boolean) => selection.concernedBooks({ kind: 'sync', enabled, devices: null, known: [] }, selection.toSelection(books).values()).map((item: any) => item.id);
+    expect(concerned(true)).toEqual([2]);
+    expect(concerned(false)).toEqual([1]);
+  });
+
+  it('avec plusieurs liseuses, n’envoie que ce qu’une des liseuses choisies n’attend pas encore', () => {
+    const known = [1, 2].map((id) => ({ id, name: 'Liseuse', model: `M${id}` }));
+    const target = (id: number, pending: boolean) => ({ id, pending, received_at: null });
+    const books = [
+      { ...book(1), sync_enabled: true, send_targets: [target(1, true)] },
+      { ...book(2), sync_enabled: true, send_targets: [target(1, true), target(2, true)] },
+      { ...book(3), sync_enabled: true, send_targets: [] },
+      { ...book(4), sync_enabled: false, send_targets: [target(1, false)] },
+    ];
+    const concerned = (devices: number[] | null) =>
+      selection.concernedBooks({ kind: 'sync', enabled: true, devices, known }, selection.toSelection(books).values()).map((item: any) => item.id);
+    expect(concerned([1])).toEqual([3, 4]);
+    expect(concerned([1, 2])).toEqual([1, 3, 4]);
+    expect(concerned(null)).toEqual([1, 3, 4]);
+    expect(sending.pendingLabel(books[1], known)).toBe('À envoyer à Liseuse (M1), Liseuse (M2)');
+    expect(sending.pendingLabel(books[2], known)).toBe('À envoyer à la liseuse');
+  });
+
+  it('date une attente : l’heure le jour même, la date sinon', () => {
+    const now = new Date(2026, 11, 28, 18, 0);
+    const since = (...at: [number, number, number, number, number]) => format.formatPendingSince(new Date(...at).getTime() / 1000, now).replace(/\s/g, ' ');
+    expect(since(2026, 11, 28, 10, 12)).toBe('En attente depuis 10 h 12');
+    expect(since(2026, 11, 27, 23, 59)).toBe('En attente depuis le 27/12/2026');
+    expect(format.formatPendingSince(null, now)).toBe('En attente');
   });
 
   it('continue après un échec, dans l’ordre', async () => {
@@ -59,6 +93,16 @@ describe('sélection multiple', () => {
     );
     expect(seen).toEqual([1, 2]);
     expect(result.aborted).toBe(true);
+  });
+});
+
+describe('bouton d’envoi à la liseuse', () => {
+  it('suit l’état du livre ; un envoi en attente l’emporte', () => {
+    const label = (sync_enabled: boolean, on_device: boolean) => sending.SEND_LABELS[sending.sendState({ sync_enabled, on_device })];
+    expect(label(false, false)).toBe('device.send');
+    expect(label(true, false)).toBe('device.cancel');
+    expect(label(true, true)).toBe('device.cancel');
+    expect(label(false, true)).toBe('device.resend');
   });
 });
 

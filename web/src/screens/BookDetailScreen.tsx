@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookStatus } from '../api';
+import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookDetail, type BookStatus } from '../api';
 import { deviceKey, deviceLabel } from '../backups';
 import { BookHighlights } from '../components/BookHighlights';
 import { BookCover } from '../components/BookCover';
@@ -7,10 +7,12 @@ import { ConfirmActions } from '../components/ConfirmActions';
 import { BackIcon, ChevronIcon, DeviceCheckIcon, DeviceIcon, MoreIcon, PencilIcon, ReadingIcon, SearchIcon, ShareIcon, TrashIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
 import { ProgressBar } from '../components/ProgressBar';
+import { SendMenu } from '../components/SendMenu';
 import { focusById } from '../focus';
 import { formatAuthors, formatFileSize, formatLanguage, formatMoment, formatPercent, formatPublishedDate, formatSentAt, formatSeries, formatSighting } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
-import { readPath } from '../routes';
+import { PAIRING_PATH, readPath } from '../routes';
+import { asksDevice, isFirstServed, SEND_LABELS, sendState, type SendChoice, type SendState } from '../sending';
 import { isReceived, trashConsequence, unshareConsequence } from '../sharing';
 import { useBookDetail } from '../useBookDetail';
 
@@ -25,11 +27,14 @@ interface BookDetailScreenProps {
   onUnauthorized: () => void;
 }
 
+const SEND_STYLES: Record<SendState, string> = { pending: ' btn-soft', present: '', absent: ' btn-primary' };
+
 export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, onNavigate, notify, onUnauthorized }: BookDetailScreenProps) {
   const t = useTranslate();
   const { book, setBook, error: loadError, reload } = useBookDetail(bookId, onUnauthorized);
   const [error, setError] = useState<string | null>(null);
   const [actions, setActions] = useState<'closed' | 'open' | 'trash' | 'unshare'>('closed');
+  const [choosing, setChoosing] = useState(false);
   const [trashing, setTrashing] = useState(false);
   const busyRef = useRef(false);
 
@@ -53,12 +58,31 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
     }
   }
 
-  async function handleSync(current: Book) {
-    const enabled = !current.sync_enabled;
-    const changed = await change({ sync_enabled: enabled }, { sync_enabled: !enabled }, () =>
-      api.updateBookSync(current.id, enabled),
-    );
-    if (changed) notify('info', t(enabled ? 'device.marked' : 'device.unmarked'));
+  function applySync(current: BookDetail, enabled: boolean, devices: SendChoice): Promise<boolean> {
+    // Annuler pour une liseuse peut laisser le livre marqué pour une autre : seule la réponse le dit.
+    const patch = enabled || devices === null ? { sync_enabled: enabled } : {};
+    return change(patch, { sync_enabled: current.sync_enabled }, () => api.updateBookSync(current.id, enabled, devices));
+  }
+
+  async function handleSync(current: BookDetail, enabled: boolean, devices: SendChoice) {
+    if (!(await applySync(current, enabled, devices))) return;
+    if (enabled) rememberChoice(devices);
+    notify('info', t(enabled ? 'device.marked' : 'device.unmarked'));
+  }
+
+  /** Depuis la ligne d'une liseuse : le menu, resté ouvert, montre le résultat ; il se referme sur une erreur. */
+  async function handleDevice(current: BookDetail, enabled: boolean, device: number) {
+    if (!(await applySync(current, enabled, [device]))) closeSending();
+    else if (enabled) rememberChoice([device]);
+  }
+
+  function rememberChoice(devices: SendChoice) {
+    setBook((prev) => prev && { ...prev, send_choice: devices && [...devices] });
+  }
+
+  function closeSending() {
+    setChoosing(false);
+    focusById('detail-send');
   }
 
   function handleStatus(current: Book, status: BookStatus) {
@@ -95,6 +119,9 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
   const series = book && formatSeries(book);
   const hasActions = book !== null && (book.can_share || book.can_delete);
   const trashDetail = book && trashConsequence(book);
+  const sending = book ? sendState(book) : 'absent';
+  const choice = book && asksDevice(book.send_devices) ? { devices: book.send_devices, choice: book.send_choice } : null;
+  const receivedByTarget = choice !== null && book !== null && book.send_targets.some(({ received_at }) => received_at !== null);
   const percent = book?.progress ? Math.round(book.progress.percentage * 100) : null;
 
   return (
@@ -216,14 +243,48 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
             <div className="detail-sync">
               <button
                 type="button"
-                className={`btn detail-sync-btn ${book.sync_enabled ? 'btn-soft' : 'btn-primary'}`}
-                onClick={() => void handleSync(book)}
+                id="detail-send"
+                className={`btn detail-sync-btn${SEND_STYLES[choice ? 'absent' : sending]}`}
+                aria-haspopup={choice ? 'dialog' : undefined}
+                aria-expanded={choice ? choosing : undefined}
+                onClick={() => (choice ? setChoosing(true) : void handleSync(book, !book.sync_enabled, null))}
               >
                 <DeviceIcon size={20} />
-                {t(book.sync_enabled ? 'device.remove' : 'device.send')}
+                {t(choice ? 'device.send' : SEND_LABELS[sending])}
+                {choice && <ChevronIcon className="detail-sync-chevron" />}
               </button>
-              <p>{t(book.sync_enabled ? 'detail.markedHint' : 'detail.unmarkedHint')}</p>
-              {book.sent_at && <p>{formatSentAt(book.sent_at)}</p>}
+              {choice && choosing && (
+                <SendMenu
+                  {...choice}
+                  label={t('send.named', { title: book.title })}
+                  anchorId="detail-send"
+                  book={book}
+                  onDevice={(enabled, id) => handleDevice(book, enabled, id)}
+                  onSubmit={(devices) => {
+                    closeSending();
+                    void handleSync(book, true, devices);
+                  }}
+                  onCancelAll={
+                    isFirstServed(book)
+                      ? () => {
+                          closeSending();
+                          void handleSync(book, false, null);
+                        }
+                      : undefined
+                  }
+                  onClose={closeSending}
+                />
+              )}
+              {!choice && <p>{t(`detail.sendHint.${sending}`)}</p>}
+              {!book.has_device && (
+                <div className="detail-no-device">
+                  <p>{t('device.unknownHint')}</p>
+                  <button type="button" className="btn" onClick={() => onNavigate(PAIRING_PATH)}>
+                    {t('pairing.title')}
+                  </button>
+                </div>
+              )}
+              {book.sent_at && !receivedByTarget && <p>{formatSentAt(book.sent_at)}</p>}
               {book.devices.map((sighting) => (
                 <p key={deviceKey(sighting)} className="detail-seen">
                   <DeviceCheckIcon />

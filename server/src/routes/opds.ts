@@ -29,6 +29,7 @@ import {
 } from '../opds/xml.js';
 import { BOOK_STATUSES, type BookPage, type BookRecord, type BookStatus, type BooksRepo } from '../repos/books.js';
 import type { DeviceAccessRepo } from '../repos/device-access.js';
+import type { DeviceView } from '../repos/sends.js';
 import type { UsersRepo } from '../repos/users.js';
 
 export const OPDS_PAGE_SIZE = 50;
@@ -49,6 +50,11 @@ function isKoreader(req: Request): boolean {
 function ownerId(req: Request): number {
   if (!req.user) throw new HttpError(401, 'auth.required');
   return req.user.id;
+}
+
+/** Le catalogue ne montre à une liseuse que ce qu'elle doit recevoir. */
+function deviceView(req: Request): DeviceView {
+  return req.deviceTokenId ?? null;
 }
 
 function parsePage(raw: unknown): number {
@@ -106,6 +112,7 @@ function sendXml(req: Request, res: Response, contentType: string, xml: string, 
 }
 
 function sendAcquisitionPage(
+  books: BooksRepo,
   req: Request,
   res: Response,
   options: { id: string; title: string; basePath: string; page: BookPage; extraParams?: Record<string, string> },
@@ -123,6 +130,7 @@ function sendAcquisitionPage(
     ...(nextHref ? { nextHref } : {}),
     ...(prevHref ? { prevHref } : {}),
     books: page.items,
+    ...(isKoreader(req) && { sends: books.mapQueuedAt(ownerId(req), page.items.map(({ id }) => id), deviceView(req)) }),
   });
   sendXml(req, res, OPDS_ACQ_TYPE, xml);
 }
@@ -177,9 +185,9 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     }
     const owner = ownerId(req);
     const language = feedLanguage(req);
-    const stats = books.opdsStats(owner, { onlySync: true });
-    const seriesList = slugCache.listSeries(owner);
-    const authorsList = slugCache.listAuthors(owner);
+    const stats = books.opdsStats(owner, { forDevice: deviceView(req) });
+    const seriesList = slugCache.listSeries(owner, deviceView(req));
+    const authorsList = slugCache.listAuthors(owner, deviceView(req));
     const updated = toAtomDate(stats.latestUpdated);
 
     const entries: NavigationEntry[] = [
@@ -235,8 +243,8 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     const owner = ownerId(req);
     const language = feedLanguage(req);
     const pageNum = parsePage(req.query['page']);
-    const page = books.list(owner, { page: pageNum, perPage: OPDS_PAGE_SIZE, onlySync: true });
-    sendAcquisitionPage(req, res, {
+    const page = books.list(owner, { page: pageNum, perPage: OPDS_PAGE_SIZE, forDevice: deviceView(req) });
+    sendAcquisitionPage(books, req, res, {
       id: 'urn:elzevir:opds:recent',
       title: msg('opds.feedTitle', { name: msg('opds.recent') })(language),
       basePath: '/opds/recent',
@@ -247,7 +255,7 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
   router.get('/series', (req, res) => {
     const owner = ownerId(req);
     const language = feedLanguage(req);
-    const seriesList = slugCache.listSeries(owner);
+    const seriesList = slugCache.listSeries(owner, deviceView(req));
     let latest: string | null = null;
     const entries: NavigationEntry[] = seriesList.map(({ slug, item }) => {
       if (latest === null || item.updated_at > latest) latest = item.updated_at;
@@ -274,11 +282,11 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     const owner = ownerId(req);
     const language = feedLanguage(req);
     const slug = req.params['slug'] ?? '';
-    const resolved = slugCache.resolveSeries(owner, slug);
+    const resolved = slugCache.resolveSeries(owner, deviceView(req), slug);
     if (!resolved) throw new HttpError(404, 'opds.seriesNotFound');
     const pageNum = parsePage(req.query['page']);
-    const page = books.listBySeries(owner, resolved.series, pageNum, OPDS_PAGE_SIZE, { onlySync: true });
-    sendAcquisitionPage(req, res, {
+    const page = books.listBySeries(owner, resolved.series, pageNum, OPDS_PAGE_SIZE, { forDevice: deviceView(req) });
+    sendAcquisitionPage(books, req, res, {
       id: `urn:elzevir:opds:series:${slug}`,
       title: msg('opds.feedTitle', { name: resolved.series })(language),
       basePath: `/opds/series/${slug}`,
@@ -289,7 +297,7 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
   router.get('/authors', (req, res) => {
     const owner = ownerId(req);
     const language = feedLanguage(req);
-    const authorsList = slugCache.listAuthors(owner);
+    const authorsList = slugCache.listAuthors(owner, deviceView(req));
     let latest: string | null = null;
     const entries: NavigationEntry[] = authorsList.map(({ slug, item }) => {
       if (latest === null || item.updated_at > latest) latest = item.updated_at;
@@ -316,11 +324,11 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     const owner = ownerId(req);
     const language = feedLanguage(req);
     const slug = req.params['slug'] ?? '';
-    const resolved = slugCache.resolveAuthor(owner, slug);
+    const resolved = slugCache.resolveAuthor(owner, deviceView(req), slug);
     if (!resolved) throw new HttpError(404, 'opds.authorNotFound');
     const pageNum = parsePage(req.query['page']);
-    const page = books.listByAuthor(owner, resolved.file_as, pageNum, OPDS_PAGE_SIZE, { onlySync: true });
-    sendAcquisitionPage(req, res, {
+    const page = books.listByAuthor(owner, resolved.file_as, pageNum, OPDS_PAGE_SIZE, { forDevice: deviceView(req) });
+    sendAcquisitionPage(books, req, res, {
       id: `urn:elzevir:opds:authors:${slug}`,
       title: msg('opds.feedTitle', { name: resolved.file_as })(language),
       basePath: `/opds/authors/${slug}`,
@@ -336,8 +344,8 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
       throw new HttpError(400, msg('opds.invalidStatus', { values: BOOK_STATUSES.join(', ') }));
     }
     const pageNum = parsePage(req.query['page']);
-    const page = books.list(owner, { status, page: pageNum, perPage: OPDS_PAGE_SIZE, onlySync: true });
-    sendAcquisitionPage(req, res, {
+    const page = books.list(owner, { status, page: pageNum, perPage: OPDS_PAGE_SIZE, forDevice: deviceView(req) });
+    sendAcquisitionPage(books, req, res, {
       id: `urn:elzevir:opds:status:${status}`,
       title: msg('opds.feedTitle', { name: msg(`opds.status.${status}`) })(language),
       basePath: `/opds/status/${status}`,
@@ -354,8 +362,8 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     }
     const query = rawQuery.trim();
     const pageNum = parsePage(req.query['page']);
-    const page = books.searchOpds(owner, query, pageNum, OPDS_PAGE_SIZE, { onlySync: true });
-    sendAcquisitionPage(req, res, {
+    const page = books.searchOpds(owner, query, pageNum, OPDS_PAGE_SIZE, { forDevice: deviceView(req) });
+    sendAcquisitionPage(books, req, res, {
       id: `urn:elzevir:opds:search:${encodeURIComponent(query)}`,
       title: msg('opds.searchTitle', { query })(language),
       basePath: '/opds/search',
@@ -370,7 +378,7 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     if (id === null) throw new HttpError(404, 'book.notFound');
     const owner = ownerId(req);
     const findBook = (): BookRecord => {
-      const found = books.findById(owner, id, { onlySync: true });
+      const found = books.findById(owner, id, { forDevice: deviceView(req) });
       if (!found || match?.[2] !== found.format) throw new HttpError(404, 'book.notFound');
       return found;
     };
@@ -414,7 +422,7 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
         if ((res.statusCode !== 200 && res.statusCode !== 206) || !completesFile(req, book, part)) return;
         try {
           books.markReceived(owner, hash);
-          if (isKoreader(req) && !willConfirm) books.markSent(owner, id);
+          if (isKoreader(req) && !willConfirm) books.markSent(owner, id, deviceView(req));
         } catch (error) {
           console.error(`[opds] Livre #${id} envoyé, mais non marqué comme tel :`, error);
         }
@@ -429,7 +437,7 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
   const handleCover: RequestHandler = async (req, res, next) => {
     const id = parsePositiveId(paramString(req, 'id'));
     if (id === null) throw new HttpError(404, 'book.coverNotFound');
-    const book = books.findById(ownerId(req), id, { onlySync: true });
+    const book = books.findById(ownerId(req), id, { forDevice: deviceView(req) });
     if (!book?.cover_path) throw new HttpError(404, 'book.coverNotFound');
 
     const coverPath = resolveInside(config.coversDir, book.cover_path);

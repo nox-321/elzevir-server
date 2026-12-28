@@ -4,14 +4,12 @@ import type { ViewMode } from './BookCard';
 import { ViewToggle } from './ViewToggle';
 
 export const STATUS_PILLS: readonly BookStatus[] = ['reading', 'to_read', 'read'];
+export const DEVICE_PILLS = ['pending', 'present'] as const satisfies readonly DeviceFilter[];
 
 interface FilterPanelProps {
   status: BookStatus | null;
   onStatusChange: (status: BookStatus | null) => void;
-  onlyMarked: boolean;
-  onOnlyMarkedChange: (onlyMarked: boolean) => void;
-  /** `undefined` : aucun inventaire reçu. */
-  device: DeviceFilter | null | undefined;
+  device: DeviceFilter | null;
   onDeviceChange: (device: DeviceFilter | null) => void;
   /** `undefined` : bibliothèque commune, rien n'y est partagé. */
   share: ShareFilter | null | undefined;
@@ -62,27 +60,13 @@ export function FilterPanel(props: FilterPanelProps) {
       <div className="filter-group" role="group" aria-labelledby="filter-device">
         <h2 id="filter-device">{t('filters.device')}</h2>
         <div className="pill-wrap">
-          <Pill active={!props.onlyMarked} onClick={() => props.onOnlyMarkedChange(false)}>
-            {t('filters.anyDevice')}
-          </Pill>
-          <Pill active={props.onlyMarked} onClick={() => props.onOnlyMarkedChange(true)}>
-            {t('filters.marked')}
-          </Pill>
+          {([null, ...DEVICE_PILLS, 'absent'] as const).map((device) => (
+            <Pill key={device ?? 'any'} active={props.device === device} onClick={() => props.onDeviceChange(device)}>
+              {t(`filters.device.${device ?? 'any'}`)}
+            </Pill>
+          ))}
         </div>
       </div>
-
-      {props.device !== undefined && (
-        <div className="filter-group" role="group" aria-labelledby="filter-presence">
-          <h2 id="filter-presence">{t('filters.presence')}</h2>
-          <div className="pill-wrap">
-            {([null, 'present', 'absent'] as const).map((device) => (
-              <Pill key={device ?? 'any'} active={props.device === device} onClick={() => props.onDeviceChange(device)}>
-                {t(`filters.presence.${device ?? 'any'}`)}
-              </Pill>
-            ))}
-          </div>
-        </div>
-      )}
 
       {props.share !== undefined && (
         <div className="filter-group" role="group" aria-labelledby="filter-share">

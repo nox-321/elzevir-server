@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { api, type BookStatus, type ListedBook, type ShelfSummary } from '../api';
 import { formatAuthors, formatPercent, formatSentAt, formatSeries, formatStatus } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
+import { isFirstServed, pendingLabel, type SendOptions } from '../sending';
 import { isReceived } from '../sharing';
 import { useLongPress } from '../useLongPress';
 import { BookCover } from './BookCover';
@@ -18,6 +19,7 @@ import {
   type IconProps,
 } from './Icons';
 import { ProgressBar } from './ProgressBar';
+import { SendMenu } from './SendMenu';
 
 export type ViewMode = 'grid' | 'list';
 
@@ -30,17 +32,22 @@ const STATUS_ICONS: Record<BookStatus, ComponentType<IconProps>> = {
 
 interface BookCardProps extends BookMenuActions {
   book: ListedBook;
+  sending: SendOptions;
   view: ViewMode;
-  /** Présence sur une liseuse ; `null` tant qu'aucun inventaire n'a été reçu. */
-  onDevice: boolean | null;
   shelves: readonly ShelfSummary[];
   menuOpen: boolean;
+  /** Menu des liseuses, ouvert depuis le « ⋯ ». */
+  sendMenuOpen: boolean;
   /** `null` hors sélection multiple. */
   selected: boolean | null;
   move: Parameters<typeof BookMenu>[0]['move'];
   onOpen: () => void;
   onToggleMenu: () => void;
   onCloseMenu: (restoreFocus: boolean) => void;
+  onChooseDevices: () => void;
+  onCloseSendMenu: () => void;
+  /** Envoi ou annulation depuis la ligne d'une liseuse : le menu reste ouvert. */
+  onSyncDevice: (enabled: boolean, device: number) => Promise<void>;
   /** Appui sur la couverture en sélection. */
   onToggleSelected: () => void;
   /** Appui long sur la couverture, hors sélection. */
@@ -53,15 +60,19 @@ export function menuTriggerId(bookId: number): string {
 
 export function BookCard({
   book,
+  sending,
   view,
-  onDevice,
   shelves,
   menuOpen,
+  sendMenuOpen,
   selected,
   move,
   onOpen,
   onToggleMenu,
   onCloseMenu,
+  onChooseDevices,
+  onCloseSendMenu,
+  onSyncDevice,
   onToggleSelected,
   onStartSelection,
   ...actions
@@ -69,14 +80,22 @@ export function BookCard({
   const t = useTranslate();
   const selecting = selected !== null;
   const coverPress = useLongPress(selecting ? null : onStartSelection, 'mouse');
-  const triggerPress = useLongPress(() => actions.onSync(!book.sync_enabled), 'never');
+  const triggerPress = useLongPress(() => actions.onSync(!book.sync_enabled, book.sync_enabled ? null : sending.choice), 'never');
   const authors = formatAuthors(book.authors);
   const series = formatSeries(book);
   const StatusIcon = STATUS_ICONS[book.status];
   const percent = book.progress ? Math.round(book.progress.percentage * 100) : null;
 
   const menu = menuOpen && !selecting && (
-    <BookMenu book={book} shelves={shelves} move={move} onClose={onCloseMenu} {...actions} />
+    <BookMenu
+      book={book}
+      sending={sending}
+      shelves={shelves}
+      move={move}
+      onClose={onCloseMenu}
+      onChooseDevices={onChooseDevices}
+      {...actions}
+    />
   );
   const text = (
     <>
@@ -131,14 +150,13 @@ export function BookCard({
             </span>
           )}
           {book.sync_enabled && (
-            <span className="book-marked" role="img" aria-label={t('device.marked')}>
+            <span className="book-marked" role="img" aria-label={pendingLabel(book, sending.devices)}>
               <DeviceIcon />
             </span>
           )}
           {view === 'grid' && (
             <>
-              {/* Un inventaire fait foi ; à défaut, on se fie au dernier envoi. */}
-              {(onDevice ?? (!book.sync_enabled && book.sent_at !== null)) && (
+              {book.on_device && (
                 <span
                   className={`book-marked book-marked--sent${book.sync_enabled ? ' book-marked--below' : ''}`}
                   role="img"
@@ -175,7 +193,7 @@ export function BookCard({
               {series && <p className="book-series">{series}</p>}
               <div className="book-tags">
                 <span className={`status-badge status-badge--${book.status}`}>{t(`status.${book.status}`)}</span>
-                {onDevice && (
+                {book.on_device && (
                   <span className="shelf-tag device-tag">
                     <DeviceCheckIcon size={14} />
                     {t('device.onDevice')}
@@ -207,6 +225,28 @@ export function BookCard({
       )}
 
       {view === 'list' && menu}
+      {sendMenuOpen && !selecting && (
+        <SendMenu
+          {...sending}
+          label={t('send.named', { title: book.title })}
+          anchorId={menuTriggerId(book.id)}
+          book={book}
+          onDevice={onSyncDevice}
+          onSubmit={(devices) => {
+            onCloseSendMenu();
+            actions.onSync(true, devices);
+          }}
+          onCancelAll={
+            isFirstServed(book)
+              ? () => {
+                  onCloseSendMenu();
+                  actions.onSync(false, null);
+                }
+              : undefined
+          }
+          onClose={onCloseSendMenu}
+        />
+      )}
     </li>
   );
 }

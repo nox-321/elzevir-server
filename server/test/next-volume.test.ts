@@ -29,7 +29,7 @@ describe('Tome suivant automatique', () => {
     }).id;
   }
   const flagged = (user = admin) =>
-    context.books.list(user, { page: 1, perPage: 100, onlySync: true }).items.map(({ id }) => id).sort((a, b) => a - b);
+    context.books.list(user, { page: 1, perPage: 100, forDevice: null }).items.map(({ id }) => id).sort((a, b) => a - b);
   const finish = (id: number, user = admin) => context.books.setStatus(user, id, 'read');
   /** `n` : numéro d'ajout du livre. */
   const read = (n: number, percentage: number) =>

@@ -93,6 +93,8 @@ export interface AcquisitionFeedInput {
   nextHref?: string;
   prevHref?: string;
   books: BookRecord[];
+  /** Date de la demande d'envoi de chaque livre, pour KOReader seulement (`renderSendMark`). */
+  sends?: ReadonlyMap<number, number>;
 }
 
 function renderFeedHead(
@@ -134,7 +136,17 @@ export function renderNavigationFeed(input: NavigationFeedInput): string {
   return lines.join('\n');
 }
 
-function renderBookEntry(book: BookRecord): string[] {
+/**
+ * Repère d'un envoi. La synchronisation de KOReader retient la première adresse d'acquisition du dernier livre pris, et s'arrête
+ * dès qu'elle la revoit : un livre renvoyé serait sauté, et les suivants avec. Cette adresse-ci change à chaque envoi. Rien ne
+ * la télécharge : KOReader ignore un type qu'il ne sait pas ouvrir, et prend le lien suivant. L'adresse du livre, elle, ne
+ * change jamais : le module y lit son identifiant (docs/SPEC-DOUBLON.md).
+ */
+function renderSendMark(bookId: number, queuedAt: number): string {
+  return `    <link rel="http://opds-spec.org/acquisition" href="/opds/send/${bookId}-${queuedAt}" type="application/x-elzevir-send"/>`;
+}
+
+function renderBookEntry(book: BookRecord, queuedAt: number | undefined): string[] {
   const lines = [
     '  <entry>',
     `    <title>${escapeXml(formatBookEntryTitle(book))}</title>`,
@@ -163,6 +175,7 @@ function renderBookEntry(book: BookRecord): string[] {
       `    <link rel="http://opds-spec.org/image/thumbnail" href="/opds/cover/${book.id}" type="${coverType}"/>`,
     );
   }
+  if (queuedAt !== undefined) lines.push(renderSendMark(book.id, queuedAt));
   lines.push(
     `    <link rel="http://opds-spec.org/acquisition" href="/opds/download/${book.id}.${book.format}" type="${FORMATS[book.format].mime}" length="${book.file_size}"/>`,
     '  </entry>',
@@ -180,7 +193,7 @@ export function renderAcquisitionFeed(input: AcquisitionFeedInput): string {
   }
   const lines = renderFeedHead(input.id, input.title, input.updated, input.selfHref, OPDS_ACQ_TYPE, extraLinks);
   for (const book of input.books) {
-    lines.push(...renderBookEntry(book));
+    lines.push(...renderBookEntry(book, input.sends?.get(book.id)));
   }
   lines.push('</feed>', '');
   return lines.join('\n');

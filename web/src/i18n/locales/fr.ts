@@ -58,7 +58,7 @@ export const fr = {
 
   'password.title': 'Choisissez votre mot de passe',
   'password.intro':
-    'Le mot de passe temporaire donné par l’administrateur doit être remplacé avant de continuer. Le catalogue OPDS de la liseuse utilisera le nouveau.',
+    'Le mot de passe temporaire donné par l’administrateur doit être remplacé avant de continuer. Si votre liseuse l’utilise déjà, il faudra y saisir le nouveau.',
   'password.temporary': 'Mot de passe temporaire',
   'password.missing': 'Saisissez le mot de passe temporaire et le nouveau.',
 
@@ -127,10 +127,32 @@ export const fr = {
     'Il disparaîtra chez les autres comptes. Leur progression et leurs étagères reviendront s’il est de nouveau partagé.',
   'sharing.unshareStays': 'Un autre compte le partage aussi : il restera visible par tous.',
 
+  'send.to': 'Envoyer à',
+  'send.checkAll': 'Tout cocher',
+  'send.uncheckAll': 'Tout décocher',
+  'send.submit': { one: 'Envoyer à la liseuse cochée', other: 'Envoyer aux {count} cochées' },
+  'send.none': 'Cochez une liseuse',
+  'send.sendTo': 'Envoyer à {device}',
+  'send.resendTo': 'Renvoyer à {device}',
+  'send.named': 'Envoi de « {title} »',
+  'send.pending': 'En attente',
+  'send.pendingSince': 'En attente depuis {time}',
+  'send.pendingSinceDate': 'En attente depuis le {date}',
+  'send.pendingOn': 'À envoyer à {devices}',
+  'send.received': 'Reçu le {date}',
+  'send.never': 'Jamais envoyé',
+  'send.firstServed': 'En attente : la première liseuse qui se synchronise le recevra.',
+  'send.cancelFor': 'Annuler l’envoi à {device}',
+
   'device.send': 'Envoyer à la liseuse',
-  'device.remove': 'Retirer de la liseuse',
-  'device.marked': 'Marqué pour la liseuse',
-  'device.unmarked': 'Retiré de la liseuse',
+  'device.cancel': 'Annuler l’envoi',
+  'device.resend': 'Renvoyer à la liseuse',
+  'device.pending': 'À envoyer à la liseuse',
+  'device.marked': 'Envoi prévu à la prochaine synchronisation',
+  'device.unmarked': 'Envoi annulé',
+  'device.markedUnknown': 'Envoi prévu, mais aucune liseuse n’est encore connue',
+  'device.unknownHint':
+    'Elzevir ne connaît encore aucune de vos liseuses. Si la vôtre est déjà réglée avec votre mot de passe, elle recevra le livre à sa prochaine synchronisation. Sinon, associez-la.',
   'device.onDevice': 'Sur la liseuse',
   'device.seenOn': 'Sur {device} · vu le {date}',
   'device.sentAt': 'Envoyé à la liseuse le {date}',
@@ -141,9 +163,9 @@ export const fr = {
   'detail.received': 'Partagé par un autre compte : sa fiche n’est pas modifiable.',
   'detail.given': 'Partagé avec tous les comptes.',
   'detail.progress': 'Lu à {percent} sur {device}',
-  'detail.markedHint':
-    'Visible dans le catalogue OPDS et récupéré à la prochaine synchro KOReader. Le marquage s’enlève une fois le livre envoyé.',
-  'detail.unmarkedHint': 'Le livre rejoint le catalogue OPDS et sera récupéré à la prochaine synchro KOReader.',
+  'detail.sendHint.absent': 'La liseuse le téléchargera à sa prochaine synchronisation.',
+  'detail.sendHint.pending': 'En attente : la liseuse le téléchargera à sa prochaine synchronisation.',
+  'detail.sendHint.present': 'Ce livre est déjà sur la liseuse. Le renvoyer sert à le télécharger de nouveau, par exemple après avoir modifié sa fiche.',
   'detail.status': 'Statut',
   'detail.shelves': 'Étagères',
   'detail.noShelf': 'Aucune',
@@ -230,6 +252,8 @@ export const fr = {
   'library.title': 'Bibliothèque',
   'library.loading': 'Chargement de la bibliothèque…',
   'library.empty': 'Votre bibliothèque est vide.',
+  'library.empty.pending': 'Aucun livre en attente d’envoi.',
+  'library.empty.present': 'Aucun livre sur la liseuse, d’après sa dernière synchronisation.',
   'library.noMatch': 'Aucun livre ne correspond à vos filtres.',
   'library.resetFilters': 'Réinitialiser les filtres',
   'library.list': 'Liste des livres',
@@ -259,12 +283,10 @@ export const fr = {
   'filters.status': 'État',
   'filters.all': 'Tous',
   'filters.device': 'Liseuse',
-  'filters.anyDevice': 'Indifférent',
-  'filters.marked': 'Marqués',
-  'filters.presence': 'Contenu de la liseuse',
-  'filters.presence.any': 'Indifférent',
-  'filters.presence.present': 'Sur la liseuse',
-  'filters.presence.absent': 'Pas sur la liseuse',
+  'filters.device.any': 'Indifférent',
+  'filters.device.pending': 'À envoyer',
+  'filters.device.present': 'Sur la liseuse',
+  'filters.device.absent': 'Pas sur la liseuse',
   'filters.share': 'Partage',
   'filters.share.any': 'Indifférent',
   'filters.share.received': 'Partagés avec moi',
@@ -329,8 +351,8 @@ export const fr = {
   'selection.failureShort': '{message}.',
   'selection.failedBook': '« {title} » : {reason}',
 
-  'bulk.marked': { one: '{count} livre marqué pour la liseuse', other: '{count} livres marqués pour la liseuse' },
-  'bulk.unmarked': { one: '{count} livre retiré de la liseuse', other: '{count} livres retirés de la liseuse' },
+  'bulk.marked': { one: '{count} livre sera envoyé à la liseuse', other: '{count} livres seront envoyés à la liseuse' },
+  'bulk.unmarked': { one: 'Envoi annulé pour {count} livre', other: 'Envoi annulé pour {count} livres' },
   'bulk.status': { one: '{count} livre passé à « {status} »', other: '{count} livres passés à « {status} »' },
   'bulk.shelved': { one: '{count} livre ajouté à « {shelf} »', other: '{count} livres ajoutés à « {shelf} »' },
   'bulk.unshelved': { one: '{count} livre retiré de « {shelf} »', other: '{count} livres retirés de « {shelf} »' },
@@ -338,12 +360,12 @@ export const fr = {
   'bulk.shared': { one: '{count} livre partagé avec tous les comptes', other: '{count} livres partagés avec tous les comptes' },
   'bulk.unshared': { one: '{count} livre n’est plus partagé', other: '{count} livres ne sont plus partagés' },
   'bulk.partial.marked': {
-    one: '{done} sur {count} livre marqué pour la liseuse',
-    other: '{done} sur {count} livres marqués pour la liseuse',
+    one: '{done} sur {count} livre sera envoyé à la liseuse',
+    other: '{done} sur {count} livres seront envoyés à la liseuse',
   },
   'bulk.partial.unmarked': {
-    one: '{done} sur {count} livre retiré de la liseuse',
-    other: '{done} sur {count} livres retirés de la liseuse',
+    one: 'Envoi annulé pour {done} sur {count} livre',
+    other: 'Envoi annulé pour {done} sur {count} livres',
   },
   'bulk.partial.status': {
     one: '{done} sur {count} livre passé à « {status} »',
@@ -408,7 +430,7 @@ export const fr = {
   'stats.title': 'Statistiques',
   'stats.loading': 'Chargement des statistiques…',
   'stats.empty':
-    'Aucune lecture pour l’instant. Le temps de lecture mesuré par la liseuse arrive ici à la synchronisation, avec le module Elzevir 1.2.1 ou plus récent, si les statistiques de KOReader sont activées.',
+    'Aucune lecture pour l’instant. Le temps de lecture mesuré par la liseuse arrive ici à la synchronisation, avec le module Elzevir 1.2.1 ou plus récent, si les statistiques de lecture sont activées sur la liseuse.',
   'stats.year': 'Année',
   'stats.time': 'Temps lu',
   'stats.sinceStart': '{time} depuis le début',
@@ -471,7 +493,7 @@ export const fr = {
   'settings.language.title': 'Langue',
   'settings.language.auto': 'Automatique',
   'settings.language.hint':
-    '« Automatique » suit la langue du navigateur ; le catalogue OPDS utilise alors celle du serveur.',
+    '« Automatique » suit la langue du navigateur ; sur la liseuse, les textes d’Elzevir sont alors dans la langue du serveur.',
   'settings.dateFormat.title': 'Format de date',
   'settings.dateFormat.auto': 'Automatique',
   'settings.dateFormat.dmy': '{example} (J/M/A)',
@@ -482,7 +504,7 @@ export const fr = {
   'settings.timeFormat.auto': 'Automatique',
   'settings.timeFormat.24h': '24\u00a0h ({example})',
   'settings.timeFormat.12h': '12\u00a0h ({example})',
-  'settings.timeFormat.hint': '« Automatique » suit la langue : {example}. KOReader a son propre réglage.',
+  'settings.timeFormat.hint': '« Automatique » suit la langue : {example}. La liseuse a son propre réglage.',
   'settings.device': 'Liseuse',
   'settings.devices': 'Mes liseuses',
   'settings.accounts': 'Comptes',
@@ -492,11 +514,12 @@ export const fr = {
   'settings.nextVolume.off': 'Désactivé',
   'settings.nextVolume.on': 'Activé',
   'settings.nextVolume.hint':
-    "Quand vous terminez un livre d'une série, le tome suivant est marqué pour la liseuse, s'il n'y est pas déjà et n'est pas commencé.",
+    'Quand vous terminez un livre d’une série, le tome suivant est envoyé à la liseuse, s’il n’y est pas déjà et n’est pas commencé.',
 
   'pairing.title': 'Associer une liseuse',
   'pairing.hint': 'Avec un code, sans mot de passe à saisir sur la liseuse',
-  'pairing.intro': "Avec le module Elzevir (1.5.0 ou plus récent), choisissez « Associer avec un code » sur la liseuse, puis saisissez ici le code qu'elle affiche.",
+  'pairing.intro':
+    'Avec le module Elzevir (1.5.0 ou plus récent), ouvrez « Réglages Elzevir… » sur la liseuse (puis « Liseuse et compte » si elle est déjà réglée), choisissez « Associer avec un code », puis saisissez ici le code qu’elle affiche.',
   'pairing.code': 'Code affiché par la liseuse',
   'pairing.codeMissing': 'Saisissez le code affiché par la liseuse.',
   'pairing.warning': "Ne saisissez qu'un code lu sur votre propre liseuse, jamais un code reçu par message ou par téléphone : il donnerait accès à vos livres.",
@@ -523,7 +546,7 @@ export const fr = {
   'settings.opds.url': 'Adresse du catalogue',
   'settings.opds.username': "Nom d'utilisateur du catalogue",
   'settings.opds.password':
-    'Mot de passe\u00a0: celui de votre compte Elzevir. Le catalogue ne propose que les livres marqués pour la liseuse.',
+    'Mot de passe\u00a0: celui de votre compte Elzevir. Le catalogue ne propose que les livres à envoyer à la liseuse.',
 
   'settings.sync.title': 'Clé de synchronisation',
   'settings.sync.hint': 'Progression de lecture',
@@ -541,7 +564,7 @@ export const fr = {
 
   'settings.guide.title': 'Configurer la liseuse',
   'settings.guide.plugin':
-    'Le plus simple\u00a0: installez dans KOReader le plugin <b>elzevir-companion</b> (github.com/nox-321/elzevir-companion). Il ajoute le menu <b>Elzevir</b>, où <b>Configurer Elzevir</b> règle le catalogue et la synchronisation. Sans le plugin, réglez la synchronisation à la main\u00a0:',
+    'Le plus simple\u00a0: installez dans KOReader le module <b>elzevir-companion</b> (github.com/nox-321/elzevir-companion). Dans son menu <b>Elzevir</b>, ouvrez <b>Réglages Elzevir…</b>, puis choisissez <b>Associer avec un code</b>\u00a0: le catalogue et la synchronisation sont réglés d’un coup. Sans le module, réglez la synchronisation à la main\u00a0:',
   'settings.guide.key': 'Générez une clé de synchronisation ci-dessus.',
   'settings.guide.menu': 'Dans KOReader, ouvrez un livre puis <b>Outils → Synchronisation de la progression</b>.',
   'settings.guide.server': "Choisissez un <b>serveur personnalisé</b> et saisissez l'adresse du serveur.",
@@ -557,11 +580,11 @@ export const fr = {
   'settings.password.next': 'Nouveau mot de passe ({min} caractères minimum)',
   'settings.password.confirmation': 'Confirmer le nouveau mot de passe',
   'settings.password.note':
-    "Vos autres sessions seront fermées. La clé de synchronisation ne change pas, mais le catalogue OPDS de la liseuse utilise ce mot de passe : pensez à l'y mettre à jour. Les liseuses associées par code perdront leur accès et seront à associer de nouveau.",
+    'Vos autres sessions seront fermées. Une liseuse réglée avec votre mot de passe ne recevra plus de livres tant que vous n’y aurez pas saisi le nouveau ; elle continuera d’envoyer votre progression. Les liseuses associées par code perdront leur accès et seront à associer de nouveau.',
   'settings.password.submit': 'Changer le mot de passe',
   'settings.password.missing': 'Saisissez le mot de passe actuel et le nouveau.',
   'settings.password.mismatch': 'Les deux saisies du nouveau mot de passe diffèrent.',
-  'settings.password.changed': 'Mot de passe changé. Mettez à jour celui du catalogue OPDS sur la liseuse, ou associez-la de nouveau avec un code.',
+  'settings.password.changed': 'Mot de passe changé. Saisissez le nouveau sur la liseuse, ou associez-la de nouveau avec un code.',
 
   'settings.logout': 'Déconnexion',
   'settings.loggingOut': 'Déconnexion…',
@@ -580,7 +603,7 @@ export const fr = {
   'accounts.demoteQuestion': 'Retirer le rôle d’administrateur à « {username} » ?',
   'accounts.reset': 'Réinitialiser le mot de passe',
   'accounts.resetQuestion':
-    'Réinitialiser le mot de passe de « {username} » ? Ses sessions seront fermées et le catalogue OPDS de sa liseuse sera à reconfigurer. Ses liseuses associées par code seront à associer de nouveau.',
+    'Réinitialiser le mot de passe de « {username} » ? Ses sessions seront fermées, et le nouveau mot de passe sera à saisir sur sa liseuse. Ses liseuses associées par code seront à associer de nouveau.',
   'accounts.resetConfirm': 'Réinitialiser',
   'accounts.resetting': 'Réinitialisation…',
   'accounts.delete': 'Supprimer le compte',
@@ -612,7 +635,7 @@ export const fr = {
   'settings.version': 'Elzevir {version}',
 
   'fonts.title': 'Polices',
-  'fonts.hint': 'Pour lire avec vos polices dans KOReader',
+  'fonts.hint': 'Pour lire avec vos polices sur la liseuse',
   'fonts.intro': 'Le module Elzevir (1.4.2 ou plus récent) les installe sur vos liseuses à la prochaine synchronisation.',
   'fonts.dropzone': 'Ajouter des polices',
   'fonts.accepted': 'Fichiers .ttf et .otf, {file} Mo au plus chacun ; {count} polices et {total} Mo au total.',
@@ -724,7 +747,7 @@ export const fr = {
   'inventories.title': 'Contenu',
   'inventories.none': 'Aucun inventaire.',
   'inventories.howTo':
-    'Le plugin <b>elzevir-companion</b> de KOReader l’envoie à la fin de <b>Synchroniser</b>, ou depuis son menu avec <b>Envoyer l’inventaire</b>.',
+    'Le module Elzevir de la liseuse envoie la liste de ses livres à la fin de chaque synchronisation. Pour l’envoyer tout de suite : menu <b>Elzevir</b>, puis <b>Synchroniser maintenant</b>.',
   'inventories.summary': '{matched} · {unknown}',
   'inventories.matched': { one: '{count} livre reconnu', other: '{count} livres reconnus' },
   'inventories.unknown': { one: '{count} inconnu', other: '{count} inconnus' },
@@ -776,7 +799,7 @@ export const fr = {
   'backups.title': 'Sauvegardes',
   'backups.none': 'Aucune sauvegarde.',
   'backups.howTo':
-    'Sur la liseuse, ouvrez le menu <b>Elzevir</b> de KOReader, ajouté par le plugin <b>elzevir-companion</b> (un onglet en mode simple, sinon dans « Outils »), puis choisissez <b>Sauvegarder les réglages</b>.',
+    'Pour sauvegarder les réglages de la liseuse : menu <b>Elzevir</b> (un onglet en mode simple, sinon dans « Outils »), puis <b>Réglages Elzevir…</b>, <b>Sauvegarde</b> et <b>Sauvegarder les réglages</b>.',
   'backups.pinned': 'Épinglée',
   'backups.label': 'Nom de cette sauvegarde (facultatif)',
   'backups.pin': 'Épingler',

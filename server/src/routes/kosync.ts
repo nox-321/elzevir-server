@@ -147,7 +147,7 @@ export function createKosyncRouter({ config, users, access, progress, limiter, n
     assertDocumentPresent(req.body);
     const entry = parseKosync(progressSchema, req.body);
     const timestamp = Math.floor(now() / 1000);
-    progress.record(userId(req), { ...entry, document: normalizeDocument(entry.document), updated_at: timestamp });
+    progress.record(userId(req), { ...entry, document: normalizeDocument(entry.document), updated_at: timestamp }, req.deviceTokenId ?? null);
     res.json({ document: entry.document, timestamp });
   });
 

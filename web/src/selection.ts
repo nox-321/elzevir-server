@@ -1,11 +1,14 @@
-import type { BookStatus } from './api';
+import type { BookStatus, SendDevice, SendTarget } from './api';
 import { t } from './i18n/language';
+import { isAlreadyPending, type SendChoice } from './sending';
 import type { SharingInfo } from './sharing';
 
 /** Livre sélectionné : l'essentiel est gardé pour survivre au changement de page et de filtre. */
 export interface SelectedBook extends SharingInfo {
   id: number;
   title: string;
+  sync_enabled: boolean;
+  send_targets: SendTarget[];
 }
 
 export type Selection = ReadonlyMap<number, SelectedBook>;
@@ -13,8 +16,8 @@ export type Selection = ReadonlyMap<number, SelectedBook>;
 export const EMPTY_SELECTION: Selection = new Map();
 
 function toSelected(book: SelectedBook): SelectedBook {
-  const { id, title, can_edit, can_share, can_delete, shared, shared_elsewhere } = book;
-  return { id, title, can_edit, can_share, can_delete, shared, shared_elsewhere };
+  const { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_elsewhere } = book;
+  return { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_elsewhere };
 }
 
 export function toSelection(books: readonly SelectedBook[]): Selection {
@@ -44,7 +47,8 @@ export function selectionTitle(count: number): string {
 }
 
 export type BulkAction =
-  | { kind: 'sync'; enabled: boolean }
+  /** `devices` : liseuses visées (`null`, toutes) ; `known` : celles du compte. */
+  | { kind: 'sync'; enabled: boolean; devices: SendChoice; known: readonly SendDevice[] }
   | { kind: 'status'; status: BookStatus }
   | { kind: 'shelf'; shelf: { id: number; name: string }; add: boolean }
   | { kind: 'share'; shared: boolean }
@@ -54,12 +58,15 @@ export type BulkAction =
 export function concernedBooks(action: BulkAction, books: Iterable<SelectedBook>): SelectedBook[] {
   return [...books].filter((book) => {
     if (action.kind === 'trash') return book.can_delete;
+    if (action.kind === 'sync') {
+      return action.enabled ? !isAlreadyPending(book, action.devices, action.known) : book.sync_enabled;
+    }
     if (action.kind === 'share') return book.can_share && book.shared !== action.shared;
     return true;
   });
 }
 
-/** « 5 livres marqués pour la liseuse », ou « 4 sur 5 livres marqués pour la liseuse » en cas d'échec partiel. */
+/** « 5 livres mis à la corbeille », ou « 4 sur 5 livres mis à la corbeille » en cas d'échec partiel. */
 export function bulkMessage(action: BulkAction, done: number, total: number): string {
   const partial = done !== total;
   const count = total;

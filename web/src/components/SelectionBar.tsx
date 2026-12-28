@@ -2,12 +2,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { BOOK_STATUS_LIST, type ShelfSummary } from '../api';
 import { useTranslate } from '../i18n/useTranslate';
 import { concernedBooks, type BulkAction, type Selection } from '../selection';
+import { asksDevice, type SendChoice, type SendOptions } from '../sending';
+import { focusById } from '../focus';
 import { trashConsequence, unshareConsequence } from '../sharing';
 import { DeviceIcon, LibraryIcon, ShareIcon, ShelfIcon, TrashIcon } from './Icons';
+import { SendMenu } from './SendMenu';
 import { ShelfCreateForm } from './ShelfCreateForm';
 
 interface SelectionBarProps {
   selection: Selection;
+  sending: SendOptions;
   /** Faux dans la bibliothèque commune : il n'y a rien à partager. */
   sharing: boolean;
   shelves: readonly ShelfSummary[];
@@ -38,7 +42,7 @@ const BULK_CONSEQUENCES = [
 ] as const;
 
 /** Remplace la navigation pendant la sélection. Les choix s'ouvrent au-dessus de la barre (ou dessous, en colonne). */
-export function SelectionBar({ selection, sharing, shelves, running, failure, onRun, onCreateShelf }: SelectionBarProps) {
+export function SelectionBar({ selection, sending, sharing, shelves, running, failure, onRun, onCreateShelf }: SelectionBarProps) {
   const t = useTranslate();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [addToShelf, setAddToShelf] = useState(true);
@@ -56,10 +60,14 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
   };
   const openPanel = locked || panel === null || hidden[panel] ? null : panel;
   const openButton = openPanel === 'unshare' ? 'share' : openPanel;
+  /** Avec plusieurs liseuses, leur menu remplace les choix de la barre. */
+  const choosingDevices = openPanel === 'sync' && asksDevice(sending.devices);
+  const barPanel = choosingDevices ? null : openPanel;
+  const syncing = books.some((book) => book.sync_enabled);
 
   // Échap referme d'abord les choix ; en capture, avant que l'écran ne quitte la sélection.
   useEffect(() => {
-    if (openPanel === null) return;
+    if (barPanel === null) return;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
@@ -68,7 +76,7 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
     }
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [openPanel, openButton]);
+  }, [barPanel, openButton]);
 
   const consequences = new Set(deletable.map(trashConsequence));
   const [onlyConsequence] = consequences;
@@ -82,6 +90,8 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
   const skipped = skippedCount > 0 && (
     <p className="selection-detail">{t('selection.skipped', { count: skippedCount })}</p>
   );
+
+  const syncAction = (enabled: boolean, devices: SendChoice): BulkAction => ({ kind: 'sync', enabled, devices, known: sending.devices });
 
   function run(action: BulkAction) {
     setPanel(null);
@@ -101,7 +111,8 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
             type="button"
             className="main-nav-link main-nav-link--action"
             aria-expanded={openButton === target}
-            aria-controls="selection-panel"
+            aria-controls={target === 'sync' && asksDevice(sending.devices) ? undefined : 'selection-panel'}
+            aria-haspopup={target === 'sync' && asksDevice(sending.devices) ? 'dialog' : undefined}
             disabled={locked}
             onClick={() => setPanel(openButton === target ? null : target)}
           >
@@ -113,22 +124,26 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
         ))}
       </nav>
 
-      <div id="selection-panel" className="selection-panel" hidden={!running && !openPanel && !failure}>
+      <div id="selection-panel" className="selection-panel" hidden={!running && !barPanel && !failure}>
         {running && (
           <p className="selection-progress">
             {t('selection.progress', { done: running.processed, total: running.total })}
           </p>
         )}
-        {!running && !openPanel && failure}
+        {!running && !barPanel && failure}
 
-        {openPanel === 'sync' && (
+        {barPanel === 'sync' && (
           <>
-            <button type="button" className="btn" onClick={() => run({ kind: 'sync', enabled: true })}>
-              {t('device.send')}
-            </button>
-            <button type="button" className="btn" onClick={() => run({ kind: 'sync', enabled: false })}>
-              {t('device.remove')}
-            </button>
+            {books.some((book) => !book.sync_enabled) && (
+              <button type="button" className="btn" onClick={() => run(syncAction(true, null))}>
+                {t('device.send')}
+              </button>
+            )}
+            {syncing && (
+              <button type="button" className="btn" onClick={() => run(syncAction(false, null))}>
+                {t('device.cancel')}
+              </button>
+            )}
           </>
         )}
 
@@ -239,6 +254,22 @@ export function SelectionBar({ selection, sharing, shelves, running, failure, on
           </>
         )}
       </div>
+
+      {choosingDevices && (
+        <SendMenu
+          {...sending}
+          label={t('device.send')}
+          anchorId="selection-sync"
+          book={null}
+          onDevice={(enabled, id) => run(syncAction(enabled, [id]))}
+          onSubmit={(devices) => run(syncAction(true, devices))}
+          onCancelAll={syncing ? () => run(syncAction(false, null)) : undefined}
+          onClose={() => {
+            setPanel(null);
+            focusById('selection-sync');
+          }}
+        />
+      )}
     </div>
   );
 }

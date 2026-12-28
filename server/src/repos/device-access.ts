@@ -46,6 +46,8 @@ export type PollResult = { status: 'pending' } | { status: 'gone' } | { status: 
 
 export interface DeviceAccessHolder {
   user: AuthUser;
+  /** Accès de la liseuse (`device_tokens.id`). */
+  tokenId: number;
   mustChangePassword: boolean;
   /** Faux dès que l'accès est révoqué. */
   isValid: () => boolean;
@@ -216,6 +218,6 @@ export class DeviceAccessRepo {
       .prepare('UPDATE device_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)')
       .run(now, tokenId, now - LAST_USED_STEP);
     const isValid = (): boolean => this.db.prepare('SELECT 1 FROM device_tokens WHERE id = ?').get(tokenId) !== undefined;
-    return { user, mustChangePassword: mustChangePassword === 1, isValid };
+    return { user, tokenId, mustChangePassword: mustChangePassword === 1, isValid };
   }
 }

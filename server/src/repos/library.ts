@@ -27,7 +27,7 @@ export const LIBRARY = `(
   SELECT v.id, v.user_id, v.book_id, v.title, v.sort_title, v.authors_json, v.series, v.series_index, v.language, v.isbn,
          v.publisher, v.published_date, v.description, v.file_path, v.file_hash_md5, v.file_size, v.cover_path, v.format, v.reading_direction,
          v.details_in_file,
-         v.status, v.status_source, v.sync_enabled, v.sent_at, v.since_md5, v.added_at, v.updated_at,
+         v.status, v.status_source, v.sync_enabled, v.open_since, v.sent_at, v.since_md5, v.added_at, v.updated_at,
          v.shared, v.held, v.shared_elsewhere, v.trashed_at,
          CASE WHEN v.held OR v.shared_elsewhere THEN NULL ELSE v.trashed_at END AS deleted_at,
          v.held OR (v.mode = 'shared' AND v.shared_elsewhere) AS can_edit,
@@ -37,7 +37,7 @@ export const LIBRARY = `(
       SELECT e.id, e.user_id, e.book_id, b.title, b.sort_title, b.authors_json, b.series, b.series_index, b.language,
              b.isbn, b.publisher, b.published_date, b.description, b.file_path, b.file_hash_md5, b.file_size, b.cover_path,
              b.format, b.reading_direction, b.details_in_file,
-             e.status, e.status_source, e.sync_enabled, e.sent_at, e.since_md5, e.added_at, e.shared, m.mode,
+             e.status, e.status_source, e.sync_enabled, e.open_since, e.sent_at, e.since_md5, e.added_at, e.shared, m.mode,
              MAX(b.updated_at, e.updated_at) AS updated_at,
              e.held_at IS NOT NULL AND e.deleted_at IS NULL AS held,
              EXISTS (SELECT 1 FROM library_entries o
@@ -90,15 +90,38 @@ export const recognizedFiles = (condition: string): string => `
     JOIN uploaded_files f ON f.book_id = b.book_id AND f.user_id = b.user_id
    WHERE b.deleted_at IS NULL AND ${condition}`;
 
-const inInventory = (file: string): string => `EXISTS (
-  SELECT 1 FROM device_inventories d JOIN device_inventory_books i ON i.inventory_id = d.id AND i.partial_md5 = ${file}.partial_md5
-   WHERE d.user_id = b.user_id)`;
+/** Inventaire `d` de la liseuse associée par l'accès `token` : colonne ou nombre. */
+const inventoryOf = (token: string): string =>
+  `d.identified_id IN (SELECT k.id FROM devices k JOIN device_tokens a ON a.user_id = k.user_id AND a.device_id = lower(k.device_id) WHERE a.id = ${token})`;
 
-/** Condition sur `b` : livre présent dans le dernier inventaire d'au moins une liseuse de ce compte. */
-export const ON_DEVICE = `(EXISTS (
+function onDevice(inventory: string): string {
+  const inInventory = (file: string): string => `EXISTS (
+  SELECT 1 FROM device_inventories d JOIN device_inventory_books i ON i.inventory_id = d.id AND i.partial_md5 = ${file}.partial_md5
+   WHERE d.user_id = b.user_id AND ${inventory})`;
+  return `(EXISTS (
   SELECT 1 FROM document_hashes h WHERE h.book_id = b.book_id AND ${RECOGNIZED_HASH} AND ${inInventory('h')})
   OR EXISTS (
   SELECT 1 FROM uploaded_files f WHERE f.book_id = b.book_id AND f.user_id = b.user_id AND ${inInventory('f')}))`;
+}
+
+/** Condition sur `b` : livre présent dans le dernier inventaire d'au moins une liseuse de ce compte. */
+export const ON_DEVICE = onDevice('1');
+
+/** Reçu par une liseuse associée depuis son dernier inventaire. `where` porte sur `t` (`book_send_targets`). */
+const receivedSince = (where: string): string => `EXISTS (
+  SELECT 1 FROM book_send_targets t WHERE t.entry_id = b.id AND ${where}
+     AND t.received_at > COALESCE((SELECT MAX(d.received_at) FROM device_inventories d WHERE ${inventoryOf('t.token_id')}), 0))`;
+
+/** Condition sur `b` : comme `PRESENT`, pour la seule liseuse associée par cet accès (paramètre nommé ou nombre). */
+export const presentOn = (token: string): string => `(${onDevice(inventoryOf(token))} OR ${receivedSince(`t.token_id = ${token}`)})`;
+
+/**
+ * Condition sur `b` : livre présent sur une liseuse, pour autant qu'on le sache. Il est dans un inventaire, ou il est parti
+ * depuis le dernier (celui de cette liseuse, si elle est associée) : une liseuse sans le module Elzevir n'en envoie jamais,
+ * seul l'envoi compte alors.
+ */
+export const PRESENT = `(${ON_DEVICE} OR ${receivedSince('1')} OR (b.sent_at IS NOT NULL
+  AND unixepoch(b.sent_at) > COALESCE((SELECT MAX(d.received_at) FROM device_inventories d WHERE d.user_id = b.user_id), 0)))`;
 
 /** Condition sur une table par compte : lignes touchées par une suppression de ce compte, toutes en mode commun. */
 export const CONCERNED = "(user_id = ? OR (SELECT mode FROM library_mode) = 'shared')";

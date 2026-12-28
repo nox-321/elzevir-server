@@ -2878,6 +2878,191 @@ button.book-title-btn:hover .book-title {
   color: var(--muted);
 }
 
+/* Menu des liseuses : sous le bouton, en panneau au bas de l'écran sur téléphone. SendMenu.tsx donne la place. */
+
+.send-menu {
+  position: fixed;
+  top: var(--send-top, 0);
+  left: var(--send-left, 0);
+  width: var(--send-width, 340px);
+  max-width: none;
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 0.5rem 1rem 1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+}
+
+.send-menu[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.send-menu > * {
+  flex: none;
+}
+
+.send-menu::backdrop {
+  background: none;
+}
+
+.send-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: -0.75rem;
+}
+
+.send-menu-head h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.send-menu-head .btn-text {
+  margin-right: -0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.send-menu-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.send-menu-note svg {
+  flex: none;
+}
+
+.send-menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send-menu li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.send-menu label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-width: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.send-menu input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.send-menu-device {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.send-menu-name {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.send-menu-state {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.send-menu-state--pending {
+  color: var(--accent);
+}
+
+.send-menu .btn-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.send-menu > .btn {
+  white-space: normal;
+}
+
+.send-menu > .btn-primary {
+  font-weight: 600;
+}
+
+.send-menu-close:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.detail-sync-chevron {
+  transform: rotate(90deg);
+}
+
+@media (max-width: 639px) {
+  .send-menu {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    padding-left: max(1rem, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .send-menu::backdrop {
+    background: rgb(0 0 0 / 40%);
+  }
+
+  /* La page ne défile pas sous le panneau. */
+  html:has(.send-menu[open]) {
+    overflow: hidden;
+  }
+}
+
+.detail-no-device {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
 .detail-sync .detail-seen {
   display: flex;
   align-items: center;
@@ -3419,8 +3604,20 @@ button.book-title-btn:hover .book-title {
     display: none;
   }
 
+  .library-pills-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .library-view {
+    margin-left: auto;
+  }
+
   .pill-wide {
-    display: contents;
+    display: flex;
+    gap: 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--border);
   }
 
   .filter-panel {

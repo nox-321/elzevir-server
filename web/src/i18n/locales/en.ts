@@ -54,7 +54,7 @@ export const en: Messages = {
 
   'password.title': 'Choose your password',
   'password.intro':
-    'The temporary password from the administrator must be replaced before you continue. The OPDS catalog on the e-reader will use the new one.',
+    'The temporary password from the administrator must be replaced before you continue. If your e-reader already uses it, you will have to enter the new one there.',
   'password.temporary': 'Temporary password',
   'password.missing': 'Enter the temporary password and the new one.',
 
@@ -123,10 +123,32 @@ export const en: Messages = {
     'It will disappear for the other accounts. Their progress and shelves will come back if it is shared again.',
   'sharing.unshareStays': 'Another account shares it too: it will remain visible to everyone.',
 
+  'send.to': 'Send to',
+  'send.checkAll': 'Check all',
+  'send.uncheckAll': 'Uncheck all',
+  'send.submit': { one: 'Send to the checked e-reader', other: 'Send to the {count} checked' },
+  'send.none': 'Check an e-reader',
+  'send.sendTo': 'Send to {device}',
+  'send.resendTo': 'Send again to {device}',
+  'send.named': 'Sending “{title}”',
+  'send.pending': 'Waiting',
+  'send.pendingSince': 'Waiting since {time}',
+  'send.pendingSinceDate': 'Waiting since {date}',
+  'send.pendingOn': 'To be sent to {devices}',
+  'send.received': 'Received on {date}',
+  'send.never': 'Never sent',
+  'send.firstServed': 'Waiting: the first e-reader to sync will receive it.',
+  'send.cancelFor': 'Cancel sending to {device}',
+
   'device.send': 'Send to e-reader',
-  'device.remove': 'Remove from e-reader',
-  'device.marked': 'Flagged for the e-reader',
-  'device.unmarked': 'No longer flagged for the e-reader',
+  'device.cancel': 'Cancel sending',
+  'device.resend': 'Send again to e-reader',
+  'device.pending': 'Waiting to be sent to the e-reader',
+  'device.marked': 'Will be sent at the next sync',
+  'device.unmarked': 'Sending canceled',
+  'device.markedUnknown': 'Sending planned, but no e-reader is known yet',
+  'device.unknownHint':
+    'Elzevir does not know any of your e-readers yet. If yours is already set up with your password, it will receive the book at its next sync. Otherwise, pair it.',
   'device.onDevice': 'On the e-reader',
   'device.seenOn': 'On {device} · seen on {date}',
   'device.sentAt': 'Sent to the e-reader on {date}',
@@ -137,9 +159,9 @@ export const en: Messages = {
   'detail.received': 'Shared by another account: its details cannot be edited.',
   'detail.given': 'Shared with all accounts.',
   'detail.progress': '{percent} read on {device}',
-  'detail.markedHint':
-    'Listed in the OPDS catalog and downloaded at the next KOReader sync. The flag is cleared once the book has been sent.',
-  'detail.unmarkedHint': 'The book is added to the OPDS catalog and will be downloaded at the next KOReader sync.',
+  'detail.sendHint.absent': 'The e-reader will download it at its next sync.',
+  'detail.sendHint.pending': 'Waiting: the e-reader will download it at its next sync.',
+  'detail.sendHint.present': 'This book is already on the e-reader. Send it again to download a fresh copy, for example after editing its details.',
   'detail.status': 'Status',
   'detail.shelves': 'Shelves',
   'detail.noShelf': 'None',
@@ -226,6 +248,8 @@ export const en: Messages = {
   'library.title': 'Library',
   'library.loading': 'Loading the library…',
   'library.empty': 'Your library is empty.',
+  'library.empty.pending': 'No books waiting to be sent.',
+  'library.empty.present': 'No books on the e-reader, as of its last sync.',
   'library.noMatch': 'No books match your filters.',
   'library.resetFilters': 'Reset filters',
   'library.list': 'Book list',
@@ -255,12 +279,10 @@ export const en: Messages = {
   'filters.status': 'Status',
   'filters.all': 'All',
   'filters.device': 'E-reader',
-  'filters.anyDevice': 'Any',
-  'filters.marked': 'Flagged',
-  'filters.presence': 'E-reader contents',
-  'filters.presence.any': 'Any',
-  'filters.presence.present': 'On the e-reader',
-  'filters.presence.absent': 'Not on the e-reader',
+  'filters.device.any': 'Any',
+  'filters.device.pending': 'To send',
+  'filters.device.present': 'On the e-reader',
+  'filters.device.absent': 'Not on the e-reader',
   'filters.share': 'Sharing',
   'filters.share.any': 'Any',
   'filters.share.received': 'Shared with me',
@@ -325,11 +347,8 @@ export const en: Messages = {
   'selection.failureShort': '{message}.',
   'selection.failedBook': '“{title}”: {reason}',
 
-  'bulk.marked': { one: '{count} book flagged for the e-reader', other: '{count} books flagged for the e-reader' },
-  'bulk.unmarked': {
-    one: '{count} book no longer flagged for the e-reader',
-    other: '{count} books no longer flagged for the e-reader',
-  },
+  'bulk.marked': { one: '{count} book will be sent to the e-reader', other: '{count} books will be sent to the e-reader' },
+  'bulk.unmarked': { one: 'Sending canceled for {count} book', other: 'Sending canceled for {count} books' },
   'bulk.status': { one: '{count} book set to “{status}”', other: '{count} books set to “{status}”' },
   'bulk.shelved': { one: '{count} book added to “{shelf}”', other: '{count} books added to “{shelf}”' },
   'bulk.unshelved': { one: '{count} book removed from “{shelf}”', other: '{count} books removed from “{shelf}”' },
@@ -337,12 +356,12 @@ export const en: Messages = {
   'bulk.shared': { one: '{count} book shared with all accounts', other: '{count} books shared with all accounts' },
   'bulk.unshared': { one: '{count} book is no longer shared', other: '{count} books are no longer shared' },
   'bulk.partial.marked': {
-    one: '{done} of {count} book flagged for the e-reader',
-    other: '{done} of {count} books flagged for the e-reader',
+    one: '{done} of {count} book will be sent to the e-reader',
+    other: '{done} of {count} books will be sent to the e-reader',
   },
   'bulk.partial.unmarked': {
-    one: '{done} of {count} book no longer flagged for the e-reader',
-    other: '{done} of {count} books no longer flagged for the e-reader',
+    one: 'Sending canceled for {done} of {count} book',
+    other: 'Sending canceled for {done} of {count} books',
   },
   'bulk.partial.status': {
     one: '{done} of {count} book set to “{status}”',
@@ -407,7 +426,7 @@ export const en: Messages = {
   'stats.title': 'Statistics',
   'stats.loading': 'Loading statistics…',
   'stats.empty':
-    'No reading yet. Reading time measured by the e-reader arrives here when it syncs, with version 1.2.1 or later of the Elzevir plugin, if KOReader’s reading statistics are enabled.',
+    'No reading yet. Reading time measured by the e-reader arrives here when it syncs, with version 1.2.1 or later of the Elzevir plugin, if reading statistics are enabled on the e-reader.',
   'stats.year': 'Year',
   'stats.time': 'Time read',
   'stats.sinceStart': '{time} since the beginning',
@@ -469,7 +488,8 @@ export const en: Messages = {
   'settings.appearance': 'Appearance',
   'settings.language.title': 'Language',
   'settings.language.auto': 'Automatic',
-  'settings.language.hint': '“Automatic” follows the browser language; the OPDS catalog then uses the server language.',
+  'settings.language.hint':
+    '“Automatic” follows the browser language; on the e-reader, Elzevir’s texts are then in the server language.',
   'settings.dateFormat.title': 'Date format',
   'settings.dateFormat.auto': 'Automatic',
   'settings.dateFormat.dmy': '{example} (D/M/Y)',
@@ -480,7 +500,7 @@ export const en: Messages = {
   'settings.timeFormat.auto': 'Automatic',
   'settings.timeFormat.24h': '24-hour ({example})',
   'settings.timeFormat.12h': '12-hour ({example})',
-  'settings.timeFormat.hint': '“Automatic” follows the language: {example}. KOReader has its own setting.',
+  'settings.timeFormat.hint': '“Automatic” follows the language: {example}. The e-reader has its own setting.',
   'settings.device': 'E-reader',
   'settings.devices': 'My e-readers',
   'settings.accounts': 'Accounts',
@@ -490,11 +510,12 @@ export const en: Messages = {
   'settings.nextVolume.off': 'Off',
   'settings.nextVolume.on': 'On',
   'settings.nextVolume.hint':
-    'When you finish a book in a series, the next volume is flagged for the e-reader, unless it is already there or already started.',
+    'When you finish a book in a series, the next volume is sent to the e-reader, unless it is already there or already started.',
 
   'pairing.title': 'Pair an e-reader',
   'pairing.hint': 'With a code, without typing a password on the e-reader',
-  'pairing.intro': 'With the Elzevir plugin (1.5.0 or later), choose “Pair with a code” on the e-reader, then enter the code it shows here.',
+  'pairing.intro':
+    'With the Elzevir plugin (1.5.0 or later), open “Elzevir settings…” on the e-reader (then “E-reader and account” if it is already set up), choose “Pair with a code”, then enter the code it shows here.',
   'pairing.code': 'Code shown on the e-reader',
   'pairing.codeMissing': 'Enter the code shown on the e-reader.',
   'pairing.warning': 'Only enter a code you read on your own e-reader, never one received in a message or over the phone: it would give access to your books.',
@@ -521,7 +542,7 @@ export const en: Messages = {
   'settings.opds.url': 'Catalog address',
   'settings.opds.username': 'Catalog username',
   'settings.opds.password':
-    'Password: the one for your Elzevir account. The catalog only lists books flagged for the e-reader.',
+    'Password: the one for your Elzevir account. The catalog only lists books waiting to be sent to the e-reader.',
 
   'settings.sync.title': 'Sync key',
   'settings.sync.hint': 'Reading progress',
@@ -539,7 +560,7 @@ export const en: Messages = {
 
   'settings.guide.title': 'Set up the e-reader',
   'settings.guide.plugin':
-    'The easiest way: install the <b>elzevir-companion</b> plugin in KOReader (github.com/nox-321/elzevir-companion). It adds the <b>Elzevir</b> menu, where <b>Set up Elzevir</b> configures the catalog and progress sync. Without the plugin, set up progress sync by hand:',
+    'The easiest way: install the <b>elzevir-companion</b> plugin in KOReader (github.com/nox-321/elzevir-companion). In its <b>Elzevir</b> menu, open <b>Elzevir settings…</b>, then choose <b>Pair with a code</b>: the catalog and progress sync are set up in one go. Without the plugin, set up progress sync by hand:',
   'settings.guide.key': 'Generate a sync key above.',
   'settings.guide.menu': 'In KOReader, open a book, then <b>Tools → Progress sync</b>.',
   'settings.guide.server': 'Choose <b>Custom sync server</b> and enter the server address.',
@@ -554,11 +575,11 @@ export const en: Messages = {
   'settings.password.next': 'New password ({min} characters minimum)',
   'settings.password.confirmation': 'Confirm new password',
   'settings.password.note':
-    'Your other sessions will be closed. The sync key does not change, but the e-reader’s OPDS catalog uses this password: remember to update it there. E-readers paired with a code will lose their access and have to be paired again.',
+    'Your other sessions will be closed. An e-reader set up with your password will not receive books until you enter the new one there; it will keep sending your progress. E-readers paired with a code will lose their access and have to be paired again.',
   'settings.password.submit': 'Change password',
   'settings.password.missing': 'Enter your current password and the new one.',
   'settings.password.mismatch': 'The two new passwords do not match.',
-  'settings.password.changed': 'Password changed. Update the OPDS catalog password on the e-reader, or pair it again with a code.',
+  'settings.password.changed': 'Password changed. Enter the new one on the e-reader, or pair it again with a code.',
 
   'settings.logout': 'Log out',
   'settings.loggingOut': 'Logging out…',
@@ -576,7 +597,7 @@ export const en: Messages = {
   'accounts.demoteQuestion': 'Remove the administrator role from “{username}”?',
   'accounts.reset': 'Reset password',
   'accounts.resetQuestion':
-    'Reset the password of “{username}”? Their sessions will be closed, and the OPDS catalog on their e-reader will need to be set up again. Their e-readers paired with a code will have to be paired again.',
+    'Reset the password of “{username}”? Their sessions will be closed, and the new password will have to be entered on their e-reader. Their e-readers paired with a code will have to be paired again.',
   'accounts.resetConfirm': 'Reset',
   'accounts.resetting': 'Resetting…',
   'accounts.delete': 'Delete account',
@@ -607,7 +628,7 @@ export const en: Messages = {
   'settings.version': 'Elzevir {version}',
 
   'fonts.title': 'Fonts',
-  'fonts.hint': 'To read with your own fonts in KOReader',
+  'fonts.hint': 'To read with your own fonts on the e-reader',
   'fonts.intro': 'The Elzevir plugin (1.4.2 or later) installs them on your e-readers at the next sync.',
   'fonts.dropzone': 'Add fonts',
   'fonts.accepted': '.ttf and .otf files, {file} MB at most each; {count} fonts and {total} MB in total.',
@@ -719,7 +740,7 @@ export const en: Messages = {
   'inventories.title': 'Contents',
   'inventories.none': 'No inventory.',
   'inventories.howTo':
-    'The <b>elzevir-companion</b> plugin for KOReader sends it at the end of <b>Sync now</b>, or from its menu with <b>Send inventory</b>.',
+    'The Elzevir plugin on the e-reader sends the list of its books at the end of every sync. To send it right away: <b>Elzevir</b> menu, then <b>Sync now</b>.',
   'inventories.summary': '{matched} · {unknown}',
   'inventories.matched': { one: '{count} book recognized', other: '{count} books recognized' },
   'inventories.unknown': { one: '{count} unknown', other: '{count} unknown' },
@@ -769,7 +790,7 @@ export const en: Messages = {
   'backups.title': 'Backups',
   'backups.none': 'No backups.',
   'backups.howTo':
-    'On the e-reader, open the <b>Elzevir</b> menu in KOReader, added by the <b>elzevir-companion</b> plugin (a tab in simple mode, otherwise under “Tools”), then choose <b>Back up settings</b>.',
+    'To back up the e-reader’s settings: <b>Elzevir</b> menu (a tab in simple mode, otherwise under “Tools”), then <b>Elzevir settings…</b>, <b>Backup</b> and <b>Back up settings</b>.',
   'backups.pinned': 'Pinned',
   'backups.label': 'Name of this backup (optional)',
   'backups.pin': 'Pin',

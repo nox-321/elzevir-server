@@ -39,6 +39,7 @@ export function createKosyncAuth(users: UsersRepo, access: DeviceAccessRepo, lim
     const holder = username && key ? access.authenticateSync(username, key) : undefined;
     if (holder) {
       req.user = holder.user;
+      req.deviceTokenId = holder.tokenId;
       next();
       return;
     }

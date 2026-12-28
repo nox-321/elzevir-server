@@ -6,7 +6,7 @@ export type Route =
   | { kind: 'highlights'; onlyBook: number | null }
   | { kind: 'statistics' }
   | { kind: 'trash' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; pairing?: true }
   | { kind: 'module'; moduleId: string }
   | { kind: 'book'; bookId: number }
   | { kind: 'edit'; bookId: number }
@@ -24,7 +24,9 @@ export function parseRoute(pathname: string, search: string): Route {
   if (pathname === '/highlights') return { kind: 'highlights', onlyBook: parseId(new URLSearchParams(search).get('book')) };
   if (pathname === '/statistics') return { kind: 'statistics' };
   if (pathname === '/trash') return { kind: 'trash' };
-  if (pathname === '/settings') return { kind: 'settings' };
+  if (pathname === '/settings') {
+    return new URLSearchParams(search).get('open') === 'pairing' ? { kind: 'settings', pairing: true } : { kind: 'settings' };
+  }
   const moduleId = /^\/modules\/([a-z0-9][a-z0-9-]*)\/?$/.exec(pathname)?.[1];
   if (moduleId !== undefined) return { kind: 'module', moduleId };
   const book = /^\/books\/(\d+)(?:\/(edit|enrich))?$/.exec(pathname);
@@ -32,6 +34,9 @@ export function parseRoute(pathname: string, search: string): Route {
   if (bookId !== null) return { kind: (book?.[2] as 'edit' | 'enrich' | undefined) ?? 'book', bookId };
   return { kind: 'library', shelfId: parseId(new URLSearchParams(search).get('shelf')) };
 }
+
+/** Réglages, avec l'association d'une liseuse dépliée. */
+export const PAIRING_PATH = '/settings?open=pairing';
 
 export function libraryPath(shelfId: number | null): string {
   return shelfId === null ? '/' : `/?shelf=${shelfId}`;

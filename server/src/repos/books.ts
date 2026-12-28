@@ -3,8 +3,12 @@ import type { BookFormat, ReadingDirection } from '../formats.js';
 import { HttpError } from '../lib/errors.js';
 import type { CoverExtension } from '../epub/cover.js';
 import type { Author } from '../epub/types.js';
-import { CONCERNED, KNOWN_HASH, LIBRARY, NOW_MS, ON_DEVICE, VISIBLE_ENTRY, type LibraryMode } from './library.js';
+import { CONCERNED, KNOWN_HASH, LIBRARY, NOW_MS, PRESENT, VISIBLE_ENTRY, type LibraryMode } from './library.js';
 import { flagNextVolume } from './next-volume.js';
+import {
+  cancelSend, lastSendChoice, mapQueuedAt, mapSendTargets, offeredTo, queueSend, queuedAt, recordArrival, saveSendChoice,
+  type DeviceView, type SendTarget,
+} from './sends.js';
 import { findRemoval, liftRemovals, liftRestored, rememberFile, rememberRemovals, rememberRights, type ReceivedFile } from './removals.js';
 
 export const BOOK_STATUSES = ['to_read', 'reading', 'read', 'archived'] as const;
@@ -19,9 +23,15 @@ const SHARE_CONDITIONS: Record<ShareFilter, string> = {
   given: 'b.held = 1 AND b.shared = 1',
 };
 
-/** Livres présents dans le dernier inventaire d'une liseuse, ou d'aucune. */
-export const DEVICE_FILTERS = ['present', 'absent'] as const;
+/** `pending` : marqué, pas encore parti ; il peut aussi être `present`, si on le renvoie. */
+export const DEVICE_FILTERS = ['pending', 'present', 'absent'] as const;
 export type DeviceFilter = (typeof DEVICE_FILTERS)[number];
+
+const DEVICE_CONDITIONS: Record<DeviceFilter, string> = {
+  pending: 'b.sync_enabled = 1',
+  present: PRESENT,
+  absent: `NOT ${PRESENT}`,
+};
 
 /** Livre vu par un compte (cf. `LIBRARY`). */
 export interface BookRow {
@@ -52,6 +62,8 @@ export interface BookRow {
   status: BookStatus;
   status_source: 'manual' | 'kosync';
   sync_enabled: number;
+  /** Offert aux liseuses non reconnues depuis cette date (ms), `null` si elles ne le voient pas. */
+  open_since: number | null;
   /** Dernier envoi complet à la liseuse, `null` si le livre n'a jamais été envoyé. */
   sent_at: string | null;
   /** `null` tant que le livre est visible. */
@@ -172,7 +184,8 @@ export interface ListFilters {
   series?: string;
   shelfId?: number;
   q?: string;
-  onlySync?: boolean;
+  /** Seulement ce que cette liseuse doit recevoir, le dernier envoyé d'abord. */
+  forDevice?: DeviceView;
   share?: ShareFilter;
   device?: DeviceFilter;
   format?: BookFormat;
@@ -275,10 +288,10 @@ export class BooksRepo {
   findById(
     ownerId: number,
     id: number,
-    options: { includeDeleted?: boolean; onlySync?: boolean } = {},
+    options: { includeDeleted?: boolean; forDevice?: DeviceView } = {},
   ): BookRecord | undefined {
     const deletedClause = options.includeDeleted ? '' : 'AND deleted_at IS NULL';
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     const row = this.db
       .prepare<[number, number], BookRow>(
         `SELECT * FROM ${LIBRARY} WHERE id = ? AND user_id = ? ${deletedClause} ${syncClause}`,
@@ -331,17 +344,17 @@ export class BooksRepo {
       conditions.push("(b.title LIKE ? ESCAPE '\\' OR b.authors_json LIKE ? ESCAPE '\\')");
       params.push(pattern, pattern);
     }
-    if (filters.onlySync) {
-      conditions.push('b.sync_enabled = 1');
-    }
+    if (filters.forDevice !== undefined) conditions.push(offeredTo(filters.forDevice, 'b.'));
     if (filters.share) conditions.push(SHARE_CONDITIONS[filters.share]);
-    if (filters.device) conditions.push(filters.device === 'present' ? ON_DEVICE : `NOT ${ON_DEVICE}`);
+    if (filters.device) conditions.push(DEVICE_CONDITIONS[filters.device]);
     if (filters.format) {
       conditions.push('b.format = ?');
       params.push(filters.format);
     }
     const where = conditions.join(' AND ');
-    const orderBy = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : 'b.added_at DESC, b.id DESC';
+    // Catalogue : la synchronisation de KOReader s'arrête au dernier livre qu'elle a pris, tout nouvel envoi doit donc le précéder.
+    const bySend = filters.forDevice !== undefined ? `${queuedAt(filters.forDevice, 'b.')} DESC, ` : '';
+    const orderBy = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : `${bySend}b.added_at DESC, b.id DESC`;
     const totalRow = this.db
       .prepare<Array<string | number>, { total: number }>(`SELECT COUNT(*) AS total ${fromClause} WHERE ${where}`)
       .get(...params);
@@ -351,6 +364,16 @@ export class BooksRepo {
       )
       .all(...params, filters.perPage, (filters.page - 1) * filters.perPage);
     return { items: rows.map(toBookRecord), total: totalRow?.total ?? 0, page: filters.page, perPage: filters.perPage };
+  }
+
+  /** Parmi ces livres, ceux qui sont sur une liseuse (`PRESENT`). */
+  listPresent(ownerId: number, ids: number[]): Set<number> {
+    const rows = this.db
+      .prepare<[number, string], { id: number }>(
+        `SELECT b.id FROM ${LIBRARY} b WHERE b.user_id = ? AND b.id IN (SELECT value FROM json_each(?)) AND ${PRESENT}`,
+      )
+      .all(ownerId, JSON.stringify(ids));
+    return new Set(rows.map(({ id }) => id));
   }
 
   /** Séries distinctes de l'utilisateur (hors corbeille), triées par ordre alphabétique. */
@@ -374,8 +397,8 @@ export class BooksRepo {
   }
 
   /** Compteurs OPDS de l'utilisateur (hors corbeille) pour la racine du catalogue. */
-  opdsStats(ownerId: number, options: { onlySync?: boolean } = {}): OpdsStats {
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+  opdsStats(ownerId: number, options: { forDevice?: DeviceView } = {}): OpdsStats {
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     const byStatus: Record<BookStatus, number> = { to_read: 0, reading: 0, read: 0, archived: 0 };
     const rows = this.db
       .prepare<[number], { status: BookStatus; count: number; max_updated: string }>(
@@ -396,8 +419,8 @@ export class BooksRepo {
   }
 
   /** Séries distinctes de l'utilisateur (hors corbeille) avec date de dernière mise à jour, pour OPDS. */
-  listOpdsSeries(ownerId: number, options: { onlySync?: boolean } = {}): OpdsSeriesSummary[] {
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+  listOpdsSeries(ownerId: number, options: { forDevice?: DeviceView } = {}): OpdsSeriesSummary[] {
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     return this.db
       .prepare<[number], OpdsSeriesSummary>(
         `SELECT series, COUNT(*) AS count, MAX(updated_at) AS updated_at
@@ -415,9 +438,9 @@ export class BooksRepo {
     series: string,
     page: number,
     perPage: number,
-    options: { onlySync?: boolean } = {},
+    options: { forDevice?: DeviceView } = {},
   ): BookPage {
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     const totalRow = this.db
       .prepare<[number, string], { total: number }>(
         `SELECT COUNT(*) AS total FROM ${LIBRARY} WHERE user_id = ? AND deleted_at IS NULL ${syncClause} AND series = ?`,
@@ -435,8 +458,8 @@ export class BooksRepo {
   }
 
   /** Auteurs distincts (`file_as`) de l'utilisateur (hors corbeille), triés de façon déterministe. */
-  listOpdsAuthors(ownerId: number, options: { onlySync?: boolean } = {}): OpdsAuthorSummary[] {
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+  listOpdsAuthors(ownerId: number, options: { forDevice?: DeviceView } = {}): OpdsAuthorSummary[] {
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     const rows = this.db
       .prepare<[number], { id: number; authors_json: string; updated_at: string }>(
         `SELECT id, authors_json, updated_at FROM ${LIBRARY} WHERE user_id = ? AND deleted_at IS NULL ${syncClause}`,
@@ -474,9 +497,9 @@ export class BooksRepo {
     authorFileAs: string,
     page: number,
     perPage: number,
-    options: { onlySync?: boolean } = {},
+    options: { forDevice?: DeviceView } = {},
   ): BookPage {
-    const syncClause = options.onlySync ? 'AND b.sync_enabled = 1' : '';
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice, 'b.')}` : '';
     const baseWhere = `FROM ${LIBRARY} b
       WHERE b.user_id = ?
         AND b.deleted_at IS NULL
@@ -505,9 +528,9 @@ export class BooksRepo {
     query: string,
     page: number,
     perPage: number,
-    options: { onlySync?: boolean } = {},
+    options: { forDevice?: DeviceView } = {},
   ): BookPage {
-    const syncClause = options.onlySync ? 'AND sync_enabled = 1' : '';
+    const syncClause = options.forDevice !== undefined ? `AND ${offeredTo(options.forDevice)}` : '';
     const pattern = `%${escapeLike(query)}%`;
     const where = `user_id = ? AND deleted_at IS NULL ${syncClause} AND (
       title LIKE ? ESCAPE '\\'
@@ -1009,42 +1032,55 @@ export class BooksRepo {
     return run.immediate();
   }
 
-  setSyncEnabled(ownerId: number, id: number, enabled: boolean): boolean {
-    const result = this.db
-      .prepare(`UPDATE library_entries SET sync_enabled = ?, updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
-      .run(enabled ? 1 : 0, id, ownerId);
-    return result.changes > 0;
+  /** Marque le livre à envoyer, ou annule l'envoi. `devices` : accès des liseuses choisies, `null` pour toutes (`queueSend`). */
+  setSyncEnabled(ownerId: number, id: number, enabled: boolean, devices: readonly number[] | null = null): boolean {
+    const run = this.db.transaction(() => (enabled ? queueSend : cancelSend)(this.db, ownerId, id, devices));
+    return run.immediate();
   }
 
-  /**
-   * Livre entièrement envoyé à la liseuse : il quitte les flux OPDS jusqu'à ce qu'on le recoche. `updated_at` n'est
-   * volontairement pas touché (il alimente `updated` et `Last-Modified`, or le fichier n'a pas changé).
-   */
-  markSent(ownerId: number, id: number): boolean {
-    const result = this.db
-      .prepare(`UPDATE library_entries SET sync_enabled = 0, sent_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
-      .run(id, ownerId);
-    return result.changes > 0;
+  /** Envois de ces livres aux liseuses reconnues. */
+  mapSendTargets(ownerId: number, ids: number[]): Map<number, SendTarget[]> {
+    return mapSendTargets(this.db, ownerId, ids);
+  }
+
+  mapQueuedAt(ownerId: number, ids: number[], view: DeviceView): Map<number, number> {
+    return mapQueuedAt(this.db, ownerId, ids, view);
+  }
+
+  lastSendChoice(ownerId: number): number[] | null {
+    return lastSendChoice(this.db, ownerId);
+  }
+
+  saveSendChoice(ownerId: number, devices: readonly number[] | null): void {
+    saveSendChoice(this.db, ownerId, devices);
+  }
+
+  /** Livre entièrement envoyé à cette liseuse : il quitte son catalogue jusqu'à ce qu'on le lui renvoie. */
+  markSent(ownerId: number, id: number, view: DeviceView = null): boolean {
+    const run = this.db.transaction(() => recordArrival(this.db, ownerId, id, view));
+    return run.immediate();
   }
 
   /**
    * La liseuse confirme avoir reçu ces fichiers (empreintes partielles, en minuscules) : même effet que `markSent` pour les
-   * livres marqués de ce compte. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer. Les
+   * livres qu'elle attend. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer. Les
    * versions d'un CBZ ont souvent la même empreinte partielle ; ce compte doit alors avoir téléchargé la version courante.
    */
-  markDelivered(ownerId: number, partialHashes: Iterable<string>): void {
-    this.db
-      .prepare<{ ownerId: number; hashes: string }>(
-        `UPDATE library_entries SET sync_enabled = 0, sent_at = datetime('now')
-          WHERE sync_enabled = 1 AND id IN (
-            SELECT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND h.hash_md5 = b.file_hash_md5
-             WHERE b.user_id = @ownerId AND b.deleted_at IS NULL
-               AND h.partial_md5 IN (SELECT value FROM json_each(@hashes))
-               AND (NOT EXISTS (SELECT 1 FROM document_hashes o
-                                 WHERE o.book_id = h.book_id AND o.partial_md5 = h.partial_md5 AND o.hash_md5 != h.hash_md5)
-                    OR EXISTS (SELECT 1 FROM received_files r WHERE r.user_id = b.user_id AND r.hash_md5 = h.hash_md5)))`,
-      )
-      .run({ ownerId, hashes: JSON.stringify([...partialHashes]) });
+  markDelivered(ownerId: number, partialHashes: Iterable<string>, view: DeviceView = null): void {
+    const run = this.db.transaction((): void => {
+      const books = this.db
+        .prepare<{ ownerId: number; hashes: string }, { id: number }>(
+          `SELECT DISTINCT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND h.hash_md5 = b.file_hash_md5
+            WHERE b.user_id = @ownerId AND b.deleted_at IS NULL AND ${offeredTo(view, 'b.')}
+              AND h.partial_md5 IN (SELECT value FROM json_each(@hashes))
+              AND (NOT EXISTS (SELECT 1 FROM document_hashes o
+                                WHERE o.book_id = h.book_id AND o.partial_md5 = h.partial_md5 AND o.hash_md5 != h.hash_md5)
+                   OR EXISTS (SELECT 1 FROM received_files r WHERE r.user_id = b.user_id AND r.hash_md5 = h.hash_md5))`,
+        )
+        .all({ ownerId, hashes: JSON.stringify([...partialHashes]) });
+      for (const { id } of books) recordArrival(this.db, ownerId, id, view);
+    });
+    run.immediate();
   }
 
   /** Le compte a téléchargé cette version : elle reste reconnue sur sa liseuse, quoi que devienne le livre. */

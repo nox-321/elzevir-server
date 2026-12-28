@@ -28,7 +28,7 @@ export function createReceiptsRouter({ books, ...deps }: ReceiptsRouterDeps): Ro
       (req, res) => {
         const document = parseWith(receiptSchema, req.body);
         const hashes = new Set(document.books.map((hash) => hash.toLowerCase()));
-        books.markDelivered(currentUserId(req, deps.users), hashes);
+        books.markDelivered(currentUserId(req, deps.users), hashes, req.deviceTokenId ?? null);
         // La réponse ne dit pas lesquelles correspondent à un livre.
         res.json({ received: hashes.size });
       },

@@ -7,10 +7,12 @@ export interface NoticeData {
   key: number;
   kind: 'info' | 'error';
   message: string;
-  onUndo?: () => void;
+  onAction?: () => void;
+  /** Libellé du bouton de `onAction` ; « Annuler » à défaut. */
+  actionLabel?: string;
 }
 
-export type Notify = (kind: NoticeData['kind'], message: string, onUndo?: () => void) => void;
+export type Notify = (kind: NoticeData['kind'], message: string, onAction?: () => void, actionLabel?: string) => void;
 
 const VISIBLE_MS = 6000;
 
@@ -46,9 +48,9 @@ export function Notice({ notice, onDismiss }: { notice: NoticeData | null; onDis
           <div className="notice-bar" key={notice.key}>
             <CheckIcon />
             <span className="notice-text">{notice.message}</span>
-            {notice.onUndo && (
-              <button type="button" className="notice-btn" onClick={notice.onUndo}>
-                {t('common.undo')}
+            {notice.onAction && (
+              <button type="button" className="notice-btn" onClick={notice.onAction}>
+                {notice.actionLabel ?? t('common.undo')}
               </button>
             )}
           </div>

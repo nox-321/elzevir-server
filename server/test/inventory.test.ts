@@ -106,6 +106,40 @@ describe('Inventaire de la liseuse', () => {
     expect(state()).toEqual(before);
   });
 
+  it('distingue les livres à envoyer de ceux qui sont sur la liseuse', async () => {
+    await send([hash]);
+    await admin.request('PATCH', `/api/books/${bookId}/sync`, { json: { enabled: true } });
+    // Un livre déjà sur la liseuse que l'on renvoie est dans les deux listes.
+    expect(await titles(admin, 'pending')).toEqual([bookId]);
+    expect(await titles(admin, 'present')).toEqual([bookId]);
+    await admin.request('PATCH', `/api/books/${bookId}/sync`, { json: { enabled: false } });
+    expect(await titles(admin, 'pending')).toEqual([]);
+    expect(await titles(admin, 'present')).toEqual([bookId]);
+  });
+
+  it('se fie à l’envoi tant qu’aucun inventaire ne l’a suivi, et connaît alors la liseuse', async () => {
+    const id = ((await member.upload(await buildEpub({ title: 'Sans module', chapterText: 'opds' }), 'o.epub')).body as { id: number }).id;
+    context.db.prepare('DELETE FROM device_inventories WHERE user_id = ?').run(context.memberId);
+    const detail = async () => (await member.request('GET', `/api/books/${id}`)).body as { on_device: boolean; has_device: boolean };
+    const inList = async () => {
+      const { items, has_device } = (await member.request('GET', '/api/books')).body as { items: Array<{ id: number; on_device: boolean }>; has_device: boolean };
+      return { on_device: items.find((book) => book.id === id)!.on_device, has_device };
+    };
+    expect(await detail()).toMatchObject({ on_device: false, has_device: false });
+    expect(await inList()).toEqual({ on_device: false, has_device: false });
+
+    context.db.prepare("UPDATE library_entries SET sent_at = datetime('now', '-1 minute') WHERE id = ?").run(id);
+    expect(await detail()).toMatchObject({ on_device: true, has_device: true });
+    expect(await inList()).toEqual({ on_device: true, has_device: true });
+    expect(await titles(member, 'present')).toEqual([id]);
+
+    // L'inventaire suivant ne le contient pas : il a été effacé de la liseuse.
+    await send([], MEMBER_USER, MEMBER_PASSWORD);
+    expect(await titles(member, 'present')).toEqual([]);
+    expect(await titles(member, 'absent')).toContain(id);
+    expect(await detail()).toMatchObject({ on_device: false, has_device: true });
+  });
+
   it('refuse un contenu ou un mot de passe invalide', async () => {
     expect((await send(['xyz'])).status).toBe(400);
     expect((await send(Array.from({ length: 5001 }, () => hash))).status).toBe(400);

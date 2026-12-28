@@ -10,7 +10,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 
 - **Library**: covers, series, shelves, reading states, search and filters, trash. On desktop and mobile, light or dark.
 - **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
-- **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog).
+- **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog). With several paired e-readers, choose which ones receive it.
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
 - **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
 - **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
@@ -35,6 +35,10 @@ EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in 
 | Your e-readers and their settings backups | Pairing with a code |
 |---|---|
 | ![An e-reader's contents and settings backups](docs/screenshots/settings.png) | ![Entering the code shown by the e-reader, and the paired e-readers](docs/screenshots/pairing.png) |
+
+| Choosing which e-readers receive a book |
+|---|
+| ![Details of a book, with the menu of e-readers: received on one, waiting for the other](docs/screenshots/send.png) |
 
 | Library, dark theme | On a phone |
 |---|---|

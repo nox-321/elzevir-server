@@ -136,9 +136,21 @@ export class InventoriesRepo {
       .all({ userId });
   }
 
-  /** Vrai dès qu'une liseuse a envoyé un inventaire, même vide. */
-  hasAny(userId: number): boolean {
-    return this.db.prepare<[number]>('SELECT 1 FROM device_inventories WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
+  /**
+   * Vrai dès qu'une liseuse s'est manifestée : associée par code, ou connue par ce qu'elle a envoyé ou téléchargé. Une
+   * liseuse réglée avec le mot de passe reste inconnue jusque-là.
+   */
+  knowsDevice(userId: number): boolean {
+    const row = this.db
+      .prepare<{ userId: number }, { known: number }>(
+        `SELECT EXISTS (SELECT 1 FROM device_tokens WHERE user_id = @userId)
+             OR EXISTS (SELECT 1 FROM device_inventories WHERE user_id = @userId)
+             OR EXISTS (SELECT 1 FROM device_backups WHERE user_id = @userId)
+             OR EXISTS (SELECT 1 FROM kosync_progress WHERE user_id = @userId)
+             OR EXISTS (SELECT 1 FROM library_entries WHERE user_id = @userId AND sent_at IS NOT NULL) AS known`,
+      )
+      .get({ userId });
+    return row?.known === 1;
   }
 
   /** Liseuses où se trouve chaque livre, la plus récemment vue d'abord ; les livres absents de toutes n'y figurent pas. */

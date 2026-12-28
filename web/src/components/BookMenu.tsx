@@ -3,11 +3,12 @@ import { BOOK_STATUS_LIST, type BookStatus, type ListedBook, type ShelfSummary }
 import { BackIcon, CheckIcon, DeviceIcon, LibraryIcon, PencilIcon, ReadingIcon, ShareIcon, ShelfIcon, TrashIcon } from './Icons';
 import { useTranslate } from '../i18n/useTranslate';
 import { readPath } from '../routes';
+import { asksDevice, SEND_LABELS, sendState, type SendChoice, type SendOptions } from '../sending';
 import { trashConsequence, unshareConsequence } from '../sharing';
 import { ShelfCreateForm } from './ShelfCreateForm';
 
 export interface BookMenuActions {
-  onSync: (enabled: boolean) => void;
+  onSync: (enabled: boolean, devices: SendChoice) => void;
   onStatus: (status: BookStatus) => void;
   onToggleShelf: (shelf: ShelfSummary, isMember: boolean) => void;
   onCreateShelf: (name: string) => void;
@@ -18,6 +19,9 @@ export interface BookMenuActions {
 
 interface BookMenuProps extends BookMenuActions {
   book: ListedBook;
+  /** Remplace ce menu par celui des liseuses, quand il y a le choix. */
+  onChooseDevices: () => void;
+  sending: SendOptions;
   shelves: readonly ShelfSummary[];
   /** Déplacements possibles dans l'étagère affichée ; `null` quand l'ordre n'est pas modifiable. */
   move: { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: -1 | 1) => void } | null;
@@ -44,7 +48,7 @@ function swallowNextClick() {
 }
 
 /** Menu « ⋯ » dans la page : à la place de la couverture (grille) ou sous la ligne (liste). */
-export function BookMenu({ book, shelves, move, onClose, ...actions }: BookMenuProps) {
+export function BookMenu({ book, sending, shelves, move, onClose, onChooseDevices, ...actions }: BookMenuProps) {
   const t = useTranslate();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>('main');
@@ -146,10 +150,11 @@ export function BookMenu({ book, shelves, move, onClose, ...actions }: BookMenuP
             type="button"
             role="menuitem"
             className="menu-item menu-item--main"
-            onClick={() => actions.onSync(!book.sync_enabled)}
+            aria-haspopup={asksDevice(sending.devices) ? 'dialog' : undefined}
+            onClick={() => (asksDevice(sending.devices) ? onChooseDevices() : actions.onSync(!book.sync_enabled, null))}
           >
             <DeviceIcon />
-            {t(book.sync_enabled ? 'device.remove' : 'device.send')}
+            {t(asksDevice(sending.devices) ? 'device.send' : SEND_LABELS[sendState(book)])}
           </button>
           <a role="menuitem" className="menu-item" href={readPath(book.id)}>
             <ReadingIcon />

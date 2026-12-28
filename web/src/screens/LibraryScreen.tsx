@@ -4,7 +4,6 @@ import {
   ApiError,
   api,
   formatError,
-  type Book,
   type BookFormat,
   type BookStatus,
   type DeviceFilter,
@@ -15,7 +14,7 @@ import {
 } from '../api';
 import { AddBooksPanel } from '../components/AddBooksPanel';
 import { BookCard, menuTriggerId, type ViewMode } from '../components/BookCard';
-import { FilterPanel, Pill, STATUS_PILLS } from '../components/FilterPanel';
+import { DEVICE_PILLS, FilterPanel, Pill, STATUS_PILLS } from '../components/FilterPanel';
 import { BackIcon, CloseIcon, FilterIcon, PlusIcon, SearchIcon, SelectIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
 import { SelectionBar } from '../components/SelectionBar';
@@ -36,6 +35,7 @@ import {
   type BulkAction,
   type Selection,
 } from '../selection';
+import { NO_SEND_OPTIONS, pendingIds, type SendChoice, type SendOptions } from '../sending';
 import type { LibraryMode } from '../sharing';
 import { uploadSummary } from '../uploads';
 import { afterLongPressRelease } from '../useLongPress';
@@ -56,6 +56,7 @@ interface LibraryScreenProps {
   selectionSlot: HTMLElement | null;
   onOpenBook: (id: number) => void;
   onEditBook: (id: number) => void;
+  onPairDevice: () => void;
   notify: Notify;
   dismissNotice: () => void;
   onUnauthorized: () => void;
@@ -99,6 +100,7 @@ export function LibraryScreen({
   selectionSlot,
   onOpenBook,
   onEditBook,
+  onPairDevice,
   notify,
   dismissNotice,
   onUnauthorized,
@@ -116,11 +118,11 @@ export function LibraryScreen({
   }
 
   const [statusFilter, setStatusFilter] = useState<BookStatus | null>(null);
-  const [onlyMarked, setOnlyMarked] = useState(false);
   const [shareFilter, setShareFilter] = useState<ShareFilter | null>(null);
   const [deviceFilter, setDeviceFilter] = useState<DeviceFilter | null>(null);
   const [formatFilter, setFormatFilter] = useState<BookFormat | null>(null);
-  const [hasInventory, setHasInventory] = useState(false);
+  const [hasDevice, setHasDevice] = useState(true);
+  const [sending, setSending] = useState<SendOptions>(NO_SEND_OPTIONS);
   const [seriesFilter, setSeriesFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
@@ -133,6 +135,8 @@ export function LibraryScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  /** Livre dont le menu des liseuses est ouvert. */
+  const [sendMenuId, setSendMenuId] = useState<number | null>(null);
 
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [running, setRunning] = useState<{ processed: number; total: number } | null>(null);
@@ -172,28 +176,13 @@ export function LibraryScreen({
       ...(formatFilter ? { format: formatFilter } : {}),
     };
     try {
-      let items: ListedBook[];
-      let count: number;
-      let inventory: boolean;
-      if (onlyMarked) {
-        // L'API ne filtre pas sur le marquage : on lit tout pour que le nombre et les pages soient justes.
-        const all = await api.listAllBooks(filters);
-        const marked = all.items.filter((book) => book.sync_enabled);
-        inventory = all.has_inventory;
-        items = marked.slice((page - 1) * PER_PAGE, page * PER_PAGE);
-        count = marked.length;
-      } else {
-        const response = await api.listBooks({ ...filters, page, perPage: PER_PAGE });
-        items = response.items;
-        count = response.total;
-        inventory = response.has_inventory;
-      }
+      const { items, total: count, has_device, send_devices, send_choice } = await api.listBooks({ ...filters, page, perPage: PER_PAGE });
       if (loadId !== lastLoadRef.current) return;
       setBooks(items);
+      setSendMenuId((current) => (items.some(({ id }) => id === current) ? current : null));
       setTotal(count);
-      setHasInventory(inventory);
-      // Dernière liseuse oubliée entre-temps : le filtre n'est plus proposé, il ne doit donc plus s'appliquer.
-      if (!inventory) setDeviceFilter(null);
+      setHasDevice(has_device);
+      setSending({ devices: send_devices, choice: send_choice });
       // La page a pu disparaître (livres supprimés ou sortis du filtre).
       if (items.length === 0 && page > 1) setPage(Math.max(1, Math.min(page - 1, Math.ceil(count / PER_PAGE))));
     } catch (err) {
@@ -205,7 +194,7 @@ export function LibraryScreen({
     } finally {
       if (loadId === lastLoadRef.current) setLoading(false);
     }
-  }, [page, statusFilter, onlyMarked, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, onUnauthorized]);
+  }, [page, statusFilter, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, onUnauthorized]);
 
   // Après une action asynchrone, on recharge avec les filtres du moment, pas ceux du départ.
   const loadBooksRef = useRef(loadBooks);
@@ -320,7 +309,6 @@ export function LibraryScreen({
       setSearchInput('');
       setActiveQuery('');
       setStatusFilter(null);
-      setOnlyMarked(false);
       setShareFilter(null);
       setDeviceFilter(null);
       setFormatFilter(null);
@@ -333,6 +321,11 @@ export function LibraryScreen({
     setOpenMenuId((current) => (current === bookId ? null : current));
     // Un court délai laisse passer le clic en cours, qui déplacerait le focus.
     if (restoreFocus) window.setTimeout(() => focusById(menuTriggerId(bookId)), 50);
+  }
+
+  function closeSendMenu(bookId: number) {
+    setSendMenuId(null);
+    focusById(menuTriggerId(bookId));
   }
 
   /** Une seule action à la fois par livre ; les erreurs s'affichent dans la barre du bas. */
@@ -348,28 +341,60 @@ export function LibraryScreen({
     }
   }
 
-  function patchBook(bookId: number, patch: Partial<Book>) {
+  function patchBook(bookId: number, patch: Partial<ListedBook>) {
     setBooks((prev) => prev.map((item) => (item.id === bookId ? { ...item, ...patch } : item)));
   }
 
-  function setMarked(book: ListedBook, enabled: boolean, undoable: boolean) {
-    void withBook(book.id, async () => {
-      patchBook(book.id, { sync_enabled: enabled });
+  /** Annule ce que `setMarked` vient de faire, sans toucher aux envois déjà prévus avant. */
+  function undoMarked(before: ListedBook, after: ListedBook, enabled: boolean) {
+    const [had, has] = [pendingIds(before), pendingIds(after)];
+    if (enabled) {
+      const added = has.filter((id) => !had.includes(id));
+      if (!before.sync_enabled) setMarked(after, false, null, false);
+      else if (added.length > 0) setMarked(after, false, added, false);
+      return;
+    }
+    const removed = had.filter((id) => !has.includes(id));
+    setMarked(after, true, removed.length === 0 || removed.length === sending.devices.length ? null : removed, false);
+  }
+
+  /** Depuis la ligne d'une liseuse : le menu, resté ouvert, montre le résultat ; il se referme sur une erreur. */
+  function syncDevice(book: ListedBook, enabled: boolean, device: number): Promise<void> {
+    return withBook(book.id, async () => {
       try {
-        patchBook(book.id, await api.updateBookSync(book.id, enabled));
+        patchBook(book.id, await api.updateBookSync(book.id, enabled, [device]));
+        if (enabled) setSending((prev) => ({ ...prev, choice: [device] }));
       } catch (err) {
-        patchBook(book.id, { sync_enabled: !enabled });
+        closeSendMenu(book.id);
         throw err;
       }
-      if (undoable) {
+    });
+  }
+
+  function setMarked(book: ListedBook, enabled: boolean, devices: SendChoice, undoable: boolean) {
+    void withBook(book.id, async () => {
+      let after = book;
+      // Annuler pour une liseuse peut laisser le livre marqué pour une autre : seule la réponse le dit.
+      if (devices === null || enabled) patchBook(book.id, { sync_enabled: enabled });
+      try {
+        after = { ...book, ...(await api.updateBookSync(book.id, enabled, devices, !undoable)) };
+        patchBook(book.id, after);
+        if (enabled && undoable) setSending((prev) => ({ ...prev, choice: devices }));
+      } catch (err) {
+        patchBook(book.id, { sync_enabled: book.sync_enabled });
+        throw err;
+      }
+      if (undoable && enabled && !hasDevice) {
+        notify('info', t('device.markedUnknown'), onPairDevice, t('pairing.title'));
+      } else if (undoable) {
         notify('info', t(enabled ? 'device.marked' : 'device.unmarked'), () => {
           dismissNotice();
-          setMarked(book, !enabled, false);
+          undoMarked(book, after, enabled);
           focusById(menuTriggerId(book.id));
         });
       }
       // Le livre quitte ou rejoint la liste filtrée.
-      if (onlyMarked) void afterLongPressRelease().then(() => loadBooksRef.current());
+      if (deviceFilter === 'pending') void afterLongPressRelease().then(() => loadBooksRef.current());
     });
   }
 
@@ -471,7 +496,7 @@ export function LibraryScreen({
   function applyAction(action: BulkAction, bookId: number): Promise<unknown> {
     switch (action.kind) {
       case 'sync':
-        return api.updateBookSync(bookId, action.enabled);
+        return api.updateBookSync(bookId, action.enabled, action.devices);
       case 'status':
         return api.updateBookStatus(bookId, action.status);
       case 'shelf':
@@ -501,7 +526,9 @@ export function LibraryScreen({
     }
     const message = bulkMessage(action, done.length, items.length);
     if (failed.length === 0) {
-      notify('info', message);
+      if (action.kind === 'sync' && action.enabled && !hasDevice) {
+        notify('info', t('device.markedUnknown'), onPairDevice, t('pairing.title'));
+      } else notify('info', message);
       if (selectingRef.current) onStopSelecting();
     } else if (selectingRef.current) {
       setSelection(toSelection(failed.map(({ item }) => item)));
@@ -535,7 +562,6 @@ export function LibraryScreen({
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
   const hasFilters =
     statusFilter !== null ||
-    onlyMarked ||
     shareFilter !== null ||
     deviceFilter !== null ||
     formatFilter !== null ||
@@ -545,7 +571,6 @@ export function LibraryScreen({
   // Filtres sans pastille visible, donc signalés sur le bouton.
   const hiddenFilters = [
     statusFilter === 'archived',
-    onlyMarked,
     shareFilter !== null,
     deviceFilter !== null,
     formatFilter !== null,
@@ -555,7 +580,6 @@ export function LibraryScreen({
   const canReorderShelf =
     shelfId !== null &&
     statusFilter === null &&
-    !onlyMarked &&
     shareFilter === null &&
     deviceFilter === null &&
     formatFilter === null &&
@@ -564,6 +588,11 @@ export function LibraryScreen({
     total > 1 &&
     total <= PER_PAGE;
   const firstLoad = loading && books.length === 0;
+  const emptyMessage = !hasFilters
+    ? 'library.empty'
+    : hiddenFilters === 1 && statusFilter === null && activeQuery === '' && (deviceFilter === 'pending' || deviceFilter === 'present')
+      ? (`library.empty.${deviceFilter}` as const)
+      : 'library.noMatch';
 
   const tools = (
     <div className="library-tools">
@@ -697,9 +726,7 @@ export function LibraryScreen({
         <FilterPanel
           status={statusFilter}
           onStatusChange={(status) => changeFilter(() => setStatusFilter(status))}
-          onlyMarked={onlyMarked}
-          onOnlyMarkedChange={(next) => changeFilter(() => setOnlyMarked(next))}
-          device={hasInventory ? deviceFilter : undefined}
+          device={deviceFilter}
           onDeviceChange={(device) => changeFilter(() => setDeviceFilter(device))}
           share={libraryMode === 'private' ? shareFilter : undefined}
           onShareChange={(share) => changeFilter(() => setShareFilter(share))}
@@ -734,11 +761,17 @@ export function LibraryScreen({
                 {pillLabel(status, t(`status.${status}`))}
               </Pill>
             ))}
-            <span className="pill-wide">
-              <Pill active={onlyMarked} onClick={() => changeFilter(() => setOnlyMarked(!onlyMarked))}>
-                {t('filters.device')}
+          </div>
+          <div className="pill-wide" role="group" aria-label={t('filters.device')}>
+            {DEVICE_PILLS.map((device) => (
+              <Pill
+                key={device}
+                active={deviceFilter === device}
+                onClick={() => changeFilter(() => setDeviceFilter(deviceFilter === device ? null : device))}
+              >
+                {t(`filters.device.${device}`)}
               </Pill>
-            </span>
+            ))}
           </div>
           <div className="library-view">
             <ViewToggle view={viewMode} onChange={changeView} />
@@ -768,7 +801,7 @@ export function LibraryScreen({
         ) : books.length === 0 ? (
           !error && (
             <div className="card empty-state">
-              <p>{t(hasFilters ? 'library.noMatch' : 'library.empty')}</p>
+              <p>{t(emptyMessage)}</p>
               {hasFilters && (
                 <button type="button" className="btn" onClick={handleResetFilters}>
                   {t('library.resetFilters')}
@@ -782,10 +815,11 @@ export function LibraryScreen({
               <BookCard
                 key={book.id}
                 book={book}
+                sending={sending}
                 view={viewMode}
-                onDevice={hasInventory ? book.on_device : null}
                 shelves={shelves}
                 menuOpen={openMenuId === book.id}
+                sendMenuOpen={sendMenuId === book.id}
                 selected={selecting ? selection.has(book.id) : null}
                 move={
                   canReorderShelf
@@ -799,11 +833,21 @@ export function LibraryScreen({
                 onOpen={() => onOpenBook(book.id)}
                 onToggleMenu={() => setOpenMenuId((current) => (current === book.id ? null : book.id))}
                 onCloseMenu={(restoreFocus) => closeMenu(book.id, restoreFocus)}
+                onChooseDevices={() => {
+                  closeMenu(book.id, false);
+                  setSendMenuId(book.id);
+                }}
+                onCloseSendMenu={() => {
+                  closeSendMenu(book.id);
+                  // Le livre a pu quitter la liste filtrée.
+                  if (deviceFilter === 'pending') void loadBooksRef.current();
+                }}
+                onSyncDevice={(enabled, device) => syncDevice(book, enabled, device)}
                 onToggleSelected={() => changeSelection(toggleBook(selection, book))}
                 onStartSelection={() => startSelection(book)}
-                onSync={(enabled) => {
+                onSync={(enabled, devices) => {
                   if (openMenuId === book.id) closeMenu(book.id);
-                  setMarked(book, enabled, true);
+                  setMarked(book, enabled, devices, true);
                 }}
                 onStatus={(status) => handleStatus(book, status)}
                 onToggleShelf={(shelf, isMember) => handleToggleShelf(book, shelf, isMember)}
@@ -839,6 +883,7 @@ export function LibraryScreen({
         createPortal(
           <SelectionBar
             selection={selection}
+            sending={sending}
             sharing={libraryMode === 'private'}
             shelves={shelves}
             running={running}

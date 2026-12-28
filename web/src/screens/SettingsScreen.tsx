@@ -21,6 +21,8 @@ import { getThemeChoice, setThemeChoice, subscribeToThemeChoice, THEME_CHOICES }
 
 interface SettingsScreenProps {
   user: UserSession;
+  /** Arrivée par « Associer une liseuse ». */
+  showPairing: boolean;
   onSettingsChange: (change: Partial<AccountSettings>) => void;
   onModules: (modules: ServerModule[]) => void;
   notify: Notify;
@@ -34,6 +36,7 @@ const GUIDE_STEPS = ['key', 'menu', 'server', 'login', 'matching', 'auto'] as co
 
 export function SettingsScreen({
   user,
+  showPairing,
   onSettingsChange,
   onModules,
   notify,
@@ -55,7 +58,7 @@ export function SettingsScreen({
       </SettingsSection>
 
       <SettingsSection title={t('settings.device')}>
-        <SettingsRow title={t('pairing.title')} hint={t('pairing.hint')}>
+        <SettingsRow title={t('pairing.title')} hint={t('pairing.hint')} startOpen={showPairing}>
           <PairingPanel onUnauthorized={onUnauthorized} />
         </SettingsRow>
 

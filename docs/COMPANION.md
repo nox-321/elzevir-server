@@ -102,11 +102,26 @@ On a server older than 1.5.0, `GET /device/backups` checks the credentials in th
 
 ## Flagged books
 
-- The catalog only contains books flagged "Send to e-reader".
-- With "Next volume, automatically" (account setting), finishing a book also flags the next one of its series. The plugin has nothing to do: the book is in the catalog at the next sync.
+- The catalog only contains books flagged "Send to e-reader", **for the e-reader that asks** (server 1.5.2, [below](#one-e-reader-among-several)).
+- With "Next volume, automatically" (account setting), finishing a book also flags the next one of its series, for the paired e-reader that reported the end, or for all of them otherwise. The plugin has nothing to do: the book is in the catalog at the next sync.
 - KOReader's sync needs an acquisition feed: `/opds/recent`, not the root `/opds/`, which is a navigation feed.
 - **With the header `X-Elzevir-Ack: 1`** on the download, the flag stays until the plugin confirms the book ([below](#confirming-received-books)).
-- **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the flag is cleared once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+- **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the book counts as received once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+
+### One e-reader among several
+
+Since 1.5.2, a book is sent to chosen e-readers, or to all of them. The server tells them apart by their [paired access](#pairing-with-a-code): **nothing changes in the plugin**, 1.5.0 or later.
+
+- A paired e-reader only sees, downloads and confirms the books waiting for it. Any other download answers `404`. The book stays flagged until every paired e-reader it was sent to has received it.
+- An e-reader set up with the account password is not recognized. It only sees books sent to all e-readers, for up to 30 days after the paired ones have received them. The first one to download the book takes it; that never removes it from a paired e-reader. Two e-readers sharing the password cannot be told apart.
+- Without any paired e-reader, and for books flagged before the update to 1.5.2, the first e-reader served clears the flag, as before.
+- Revoking an access, pairing the e-reader again or changing the password removes what was waiting for it.
+- The feeds are sorted by date of sending, the latest first.
+- **For `User-Agent: KOReader/…` only**, each entry starts with an extra acquisition link, `/opds/send/<id>-<date>`, of type `application/x-elzevir-send`. It leads nowhere (`404`). KOReader's own sync remembers the first acquisition address of the latest book and stops when it meets it again: with an address that never changes, a book sent again would be skipped, and the ones after it too. KOReader ignores this type when it downloads. **The real download address stays the same**: the plugin reads the book's identifier in it.
+
+For the web app: `PATCH /api/books/:id/sync` takes `{ "enabled": true, "devices": [3], "undo": false }`. `devices` lists identifiers from `GET /api/device-tokens`, all e-readers if missing; `404` if one does not belong to the account. With `enabled: false`, only those are cancelled. `undo: true` leaves the account's last choice as it was. Books carry `send_targets` (`[{ id, pending, queued_at, received_at }]`, dates in epoch seconds), and the list and the details of a book add `send_devices` (`[{ id, name, model }]`) and `send_choice` (identifiers, `null` for all).
+
+Full rules: [`SPEC-ENVOI-CIBLE.md`](SPEC-ENVOI-CIBLE.md) (French).
 
 ## Corrected books
 
@@ -130,7 +145,7 @@ The plugin (1.2.1) checks the MD5 of a resumed file before adding it to the libr
 
 ## Confirming received books
 
-Once a file is complete and in place, `POST /device/received` clears its flag:
+Once a file is complete and in place, `POST /device/received` clears its flag, for this e-reader:
 
 ```json
 { "format": 1, "books": ["fedcba9876543210fedcba9876543210"] }
@@ -138,7 +153,7 @@ Once a file is complete and in place, `POST /device/received` clears its flag:
 
 - `books`: KOReader's partial MD5 of each file, as in the [inventory](#inventory). 5,000 entries and 1 MB at most.
 - Response: `200` with `{ "received": 1 }`, the number of distinct fingerprints sent. It does not tell which ones match a book.
-- Only the flagged books of this account whose **current** file matches are affected: a book corrected in Elzevir since the download stays flagged, and its new version is sent. Sending the same confirmation again changes nothing.
+- Only the books waiting for this e-reader and whose **current** file matches are affected: a book corrected in Elzevir since the download stays flagged, and its new version is sent. Sending the same confirmation again changes nothing.
 - A confirmation that could not be sent must be kept and sent again **before** the catalog is read, otherwise the book is downloaded twice.
 
 | Status | Meaning |

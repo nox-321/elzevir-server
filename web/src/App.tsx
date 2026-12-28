@@ -7,7 +7,7 @@ import { setLanguageChoice } from './i18n/language';
 import { useTranslate } from './i18n/useTranslate';
 import { IN_APP_STATE, isInApp, NO_LAYERS, parseLayers, type Layers, type LibraryPanel } from './layers';
 import { canOpenPanel } from './modulePanel';
-import { bookPath, editPath, enrichPath, libraryPath, pageTitle, parseRoute, type Route } from './routes';
+import { bookPath, editPath, enrichPath, libraryPath, PAIRING_PATH, pageTitle, parseRoute, type Route } from './routes';
 import { BookDetailScreen } from './screens/BookDetailScreen';
 import { BookEditScreen } from './screens/BookEditScreen';
 import { EnrichScreen } from './screens/EnrichScreen';
@@ -95,9 +95,9 @@ export function App() {
     setUser((current) => current && { ...current, ...change });
   }, []);
 
-  const notify = useCallback<Notify>((kind, message, onUndo) => {
+  const notify = useCallback<Notify>((kind, message, onAction, actionLabel) => {
     noticeKeyRef.current += 1;
-    setNotice({ key: noticeKeyRef.current, kind, message, ...(onUndo ? { onUndo } : {}) });
+    setNotice({ key: noticeKeyRef.current, kind, message, ...(onAction ? { onAction } : {}), ...(actionLabel ? { actionLabel } : {}) });
   }, []);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
@@ -174,6 +174,8 @@ export function App() {
   const navigateToShelf = useCallback((shelfId: number) => navigate(libraryPath(shelfId)), [navigate]);
   const navigateToBook = useCallback((bookId: number) => navigate(bookPath(bookId)), [navigate]);
   const navigateToEdit = useCallback((bookId: number) => navigate(editPath(bookId)), [navigate]);
+
+  const navigateToPairing = useCallback(() => navigate(PAIRING_PATH), [navigate]);
 
   const navigateToEnrich = useCallback((bookId: number) => navigate(enrichPath(bookId)), [navigate]);
 
@@ -347,6 +349,7 @@ export function App() {
         ) : route.kind === 'settings' ? (
           <SettingsScreen
             user={user}
+            showPairing={route.pairing === true}
             onSettingsChange={handleSettingsChange}
             onModules={serverModules.setModules}
             notify={notify}
@@ -379,6 +382,7 @@ export function App() {
             selectionSlot={selectionSlot}
             onOpenBook={navigateToBook}
             onEditBook={navigateToEdit}
+            onPairDevice={navigateToPairing}
             notify={notify}
             dismissNotice={dismissNotice}
             onUnauthorized={handleUnauthorized}

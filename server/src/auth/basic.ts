@@ -51,6 +51,7 @@ export function createBasicAuth(users: UsersRepo, access: DeviceAccessRepo, limi
         throw passwordChangeRequired();
       }
       req.isAccessValid = holder.isValid;
+      req.deviceTokenId = holder.tokenId;
       next();
       return;
     }

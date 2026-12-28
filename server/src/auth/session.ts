@@ -23,6 +23,8 @@ declare global {
       sessionId?: string;
       /** Requête authentifiée par l'accès d'une liseuse : faux s'il a été révoqué depuis. */
       isAccessValid?: () => boolean;
+      /** Accès de cette liseuse ; absent pour une liseuse non reconnue (mot de passe du compte, clé de synchronisation). */
+      deviceTokenId?: number;
     }
   }
 }

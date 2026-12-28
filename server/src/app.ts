@@ -189,7 +189,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', express.json({ limit: '100kb' }));
   app.use('/api/auth', createAuthRouter({ users, sessions, limiter, libraryMode: config.libraryMode }));
   app.use('/api', sessions.requireSession());
-  app.use('/api/books', createBooksRouter({ books, shelves, progress, inventories, epub }));
+  app.use('/api/books', createBooksRouter({ books, shelves, progress, inventories, access, epub }));
   app.use('/api/books', createReadingRouter({ books, progress, booksDir: config.booksDir }));
   app.use(
     '/api/books',

@@ -266,11 +266,29 @@ export interface BookProgress {
   updated_at: number;
 }
 
+/** Liseuse associée par un code, à qui un envoi peut être destiné. */
+export interface SendDevice {
+  id: number;
+  name: string;
+  model: string;
+}
+
+/** Envoi à une liseuse associée. */
+export interface SendTarget {
+  id: number;
+  pending: boolean;
+  /** Demande d'envoi en attente : epoch en secondes. */
+  queued_at: number | null;
+  /** Dernière réception par cette liseuse : epoch en secondes. */
+  received_at: number | null;
+}
+
 /** Livre tel que renvoyé par la liste ; les réponses aux modifications ne portent pas la progression. */
 export interface ListedBook extends Book {
   progress: BookProgress | null;
-  /** Dans le dernier inventaire d'au moins une liseuse. */
+  /** Dans un inventaire de liseuse, ou envoyé depuis le dernier. */
   on_device: boolean;
+  send_targets: SendTarget[];
 }
 
 /** Liseuse d'où viennent des données. Sans identité (`null`) : envoyées par un ancien plugin, qui n'a que `device`. */
@@ -287,9 +305,13 @@ export interface DeviceSighting extends DeviceSource {
   seen_at: number;
 }
 
-export interface BookDetail extends Omit<ListedBook, 'on_device'> {
+export interface BookDetail extends ListedBook {
   /** La plus récemment vue d'abord. */
   devices: DeviceSighting[];
+  has_device: boolean;
+  send_devices: SendDevice[];
+  /** Dernier choix d'envoi ; `null` : toutes. */
+  send_choice: number[] | null;
   hashes: BookHash[];
 }
 
@@ -298,15 +320,17 @@ export interface BookListResponse {
   total: number;
   page: number;
   perPage: number;
-  /** Une liseuse au moins a envoyé son inventaire ; sinon, `on_device` ne dit rien. */
-  has_inventory: boolean;
+  /** Une liseuse au moins s'est déjà manifestée. */
+  has_device: boolean;
+  send_devices: SendDevice[];
+  send_choice: number[] | null;
 }
 
 /** Livres reçus d'un autre compte, ou que l'on partage. */
 export type ShareFilter = 'received' | 'given';
 
-/** Livres présents sur une liseuse, ou sur aucune, d'après les inventaires reçus. */
-export type DeviceFilter = 'present' | 'absent';
+/** Livres à envoyer (`pending`), présents sur une liseuse, ou sur aucune. */
+export type DeviceFilter = 'pending' | 'present' | 'absent';
 
 export interface BookListParams {
   page?: number;
@@ -713,18 +737,6 @@ export const api = {
     return requestJson<BookListResponse>(suffix ? `/api/books?${suffix}` : '/api/books');
   },
 
-  /** Tous les livres correspondant aux filtres, page après page. */
-  async listAllBooks(
-    params: Omit<BookListParams, 'page' | 'perPage'>,
-  ): Promise<Pick<BookListResponse, 'items' | 'has_inventory'>> {
-    const books: ListedBook[] = [];
-    for (let page = 1; ; page += 1) {
-      const { items, total, has_inventory } = await api.listBooks({ ...params, page, perPage: 100 });
-      books.push(...items);
-      if (items.length === 0 || books.length >= total) return { items: books, has_inventory };
-    }
-  },
-
   listSeries(): Promise<SeriesSummary[]> {
     return requestJson<SeriesSummary[]>('/api/series');
   },
@@ -827,11 +839,17 @@ export const api = {
     });
   },
 
-  updateBookSync(id: number, enabled: boolean): Promise<Book> {
-    return requestJson<Book>(`/api/books/${id}/sync`, {
+  /** `devices` : liseuses visées ; `null`, toutes. `undo` : le dernier choix du compte ne change pas. */
+  updateBookSync(
+    id: number,
+    enabled: boolean,
+    devices: readonly number[] | null = null,
+    undo = false,
+  ): Promise<Book & Pick<ListedBook, 'send_targets'>> {
+    return requestJson<Book & Pick<ListedBook, 'send_targets'>>(`/api/books/${id}/sync`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify({ enabled, ...(devices && { devices }), ...(undo && { undo }) }),
     });
   },
 

@@ -178,6 +178,8 @@ export const en: Messages = {
   'inventory.hash': 'invalid fingerprint (32 hexadecimal digits expected).',
   'inventory.notFound': 'E-reader not found.',
 
+  'send.unknownDevice': 'This e-reader is no longer paired. Reload the page.',
+
   'receipt.httpsRequired': 'Confirming received books requires an HTTPS connection.',
   'receipt.tooMany': 'Too many confirmations sent. Try again in a few minutes.',
 

@@ -1,3 +1,4 @@
+import { setInComment } from '../epub/identity.js';
 import { planNormalization, splitAuthorName } from '../epub/normalize.js';
 import type { BookFields } from '../repos/books.js';
 import { MAX_VOLUME, parseComicInfo, readMetadata, readNames, type Fields } from './metadata.js';
@@ -145,7 +146,17 @@ export function writeComicInfo(current: Buffer | null, wanted: ComicDetails): Bu
   if (changes.size === 0) return null;
   let xml = parsed?.xml ?? EMPTY_INFO;
   for (const [name, value] of changes) xml = applyChange(xml, name, value);
-  // Relu d'un encodage quelconque, toujours écrit en UTF-8.
-  xml = xml.replace(/^(<\?xml[^>]*?encoding=)(?:"[^"]*"|'[^']*')/, (whole, start: string) => (/utf-8/i.test(whole) ? whole : `${start}"utf-8"`));
-  return Buffer.from(xml, 'utf8');
+  return toUtf8(xml);
+}
+
+/** Relu d'un encodage quelconque, toujours écrit en UTF-8. */
+function toUtf8(xml: string): Buffer {
+  const declared = xml.replace(/^(<\?xml[^>]*?encoding=)(?:"[^"]*"|'[^']*')/, (whole, start: string) => (/utf-8/i.test(whole) ? whole : `${start}"utf-8"`));
+  return Buffer.from(declared, 'utf8');
+}
+
+/** Ce `ComicInfo.xml` avec l'identifiant du livre ; un fichier neuf s'il est absent, `null` s'il est illisible : on n'y touche pas. */
+export function writeIdentity(current: Buffer | null, uuid: string): Buffer | null {
+  const xml = current ? parseComicInfo(current)?.xml : EMPTY_INFO;
+  return xml === undefined ? null : toUtf8(setInComment(xml, uuid));
 }

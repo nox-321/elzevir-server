@@ -18,7 +18,7 @@ interface Confirmed {
 }
 
 /** Associe une liseuse avec le code qu'elle affiche, et liste les accès du compte. `<bdi>` : ces textes viennent de la liseuse. */
-export function PairingPanel({ onUnauthorized }: { onUnauthorized: () => void }) {
+export function PairingPanel({ version, onUnauthorized }: { /** Relit les accès quand elle change. */ version: number; onUnauthorized: () => void }) {
   const t = useTranslate();
   const language = useLanguage();
   const listId = useId();
@@ -56,7 +56,7 @@ export function PairingPanel({ onUnauthorized }: { onUnauthorized: () => void })
   // Relue si la langue change : une erreur du serveur est écrite dans la langue de la demande.
   useEffect(() => {
     void run(async () => void (await load()));
-  }, [run, load, language]);
+  }, [run, load, language, version]);
 
   // Le focus va sur « Annuler » : un double appui sur « Continuer » ne doit rien associer.
   useEffect(() => {

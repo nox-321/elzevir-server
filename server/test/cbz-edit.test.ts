@@ -168,18 +168,23 @@ describe('Correction d’un CBZ', () => {
     expect(statSync(fileOf(book)).size).toBe(b.file_size);
     expect((await edit(book.id, { title: 'AAAA' })).file_hash_md5).toBe(b.file_hash_md5);
     const back = await edit(book.id, { title: 'Âme rouge' });
-    expect(back.file_hash_md5).toBe(book.file_hash_md5);
-    expect(bytesOf(book).equals(original)).toBe(true);
+    // La fiche d'origine, plus l'identifiant du livre.
+    const { comicInfo } = await inspectCbz(fileOf(book));
+    expect(comicInfo!.toString()).toBe(`${COMIC_INFO}<!-- urn:elzevir:${context.books.uuidOf(book.book_id)} -->\n`);
+    expect(bytesOf(book).subarray(0, original.length).equals(original)).toBe(true);
+    await edit(book.id, { title: 'AAAA' });
+    expect((await edit(book.id, { title: 'Âme rouge' })).file_hash_md5).toBe(back.file_hash_md5);
   });
 
-  it('ajoute un ComicInfo.xml à une archive qui n’en a pas, et le retire au retour', async () => {
+  it('ajoute un ComicInfo.xml à une archive qui n’en a pas, et le vide au retour', async () => {
     const bare = await zip({ '1.png': PNG_1X1 });
     const book = await add(bare, 'Blacksad 03.cbz');
     await edit(book.id, { description: 'Résumé' });
     const { comicInfo } = await inspectCbz(fileOf(book));
     expect(readComicMetadata(comicInfo, 'x.cbz').book).toMatchObject({ series: 'Blacksad', seriesIndex: 3, description: 'Résumé' });
     await edit(book.id, { description: null });
-    expect(bytesOf(book).equals(bare)).toBe(true);
+    expect((await inspectCbz(fileOf(book))).comicInfo!.toString()).not.toMatch(/<(Summary|Title|Series)>/);
+    expect(bytesOf(book).subarray(0, bare.length).equals(bare)).toBe(true);
   });
 
   it('remplace un ComicInfo.xml illisible sans le perdre', async () => {
@@ -372,7 +377,7 @@ describe('Correction d’un CBZ', () => {
       }
     });
 
-    it('repart du début si le livre a été corrigé, et reprend si la correction est annulée', async () => {
+    it('repart du début si le livre a été corrigé, et reprend la version annoncée', async () => {
       const etag = `"${current().file_hash_md5}"`;
       await edit(id, { title: 'B' });
       for (const address of addresses) {
@@ -380,8 +385,8 @@ describe('Correction d’un CBZ', () => {
         expect(whole).toMatchObject({ status: 200, range: null, etag: `"${current().file_hash_md5}"` });
         expect(whole.data.equals(bytesOf(current()))).toBe(true);
       }
-      await edit(id, { title: 'Âme rouge' });
-      expect((await get(addresses[0]!, { range: 'bytes=10-', 'if-range': etag })).data.equals(original.subarray(10))).toBe(true);
+      const next = `"${current().file_hash_md5}"`;
+      expect((await get(addresses[0]!, { range: 'bytes=10-', 'if-range': next })).data.equals(bytesOf(current()).subarray(10))).toBe(true);
     });
 
     it('une correction pendant la reprise n’en change pas la version', async () => {
@@ -480,7 +485,7 @@ describe('Correction d’un CBZ : processus tué', () => {
         { from: 'reçu', title: 'Première correction' },
         { from: 'corrigé', title: 'Correction suivante, plus longue' },
         { from: 'corrigé', title: 'C' },
-        { from: 'corrigé', title: 'Âme rouge' }, // retour au fichier reçu
+        { from: 'corrigé', title: 'Âme rouge' }, // retour à la fiche reçue
       ];
       const outcomes = await Promise.all(
         scenarios.map(async ({ from, title }, number) => {

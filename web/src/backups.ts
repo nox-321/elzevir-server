@@ -1,4 +1,4 @@
-import type { DeviceBackup, DeviceInventory, DeviceSource } from './api';
+import type { DeviceAccess, DeviceBackup, DeviceInventory, DeviceSource } from './api';
 import { t } from './i18n/language';
 
 type FileKind = 'reader' | 'gestures' | 'hotkeys' | 'simpleui' | 'readerMenu' | 'libraryMenu' | 'elzevir';
@@ -43,24 +43,31 @@ export interface DeviceGroup extends DeviceSource {
   /** La plus récente d'abord. */
   backups: DeviceBackup[];
   inventory: DeviceInventory | null;
-  /** Dernier envoi, sauvegarde ou inventaire : epoch en secondes. */
+  /** Associée par un code, et pas révoquée. */
+  paired: boolean;
+  /** Dernier passage, sauvegarde ou inventaire : epoch en secondes. */
   last_activity: number;
 }
 
-/** Regroupe par liseuse les sauvegardes, de la plus récente à la plus ancienne, et les inventaires ; la dernière active d'abord. */
+/** Regroupe par liseuse les sauvegardes, de la plus récente à la plus ancienne, les inventaires et les accès ; la dernière active d'abord. */
 export function groupBackupsByDevice(
   backups: readonly DeviceBackup[],
   inventories: readonly DeviceInventory[] = [],
+  accesses: readonly DeviceAccess[] = [],
 ): DeviceGroup[] {
   const groups = new Map<string, DeviceGroup>();
   function groupOf({ device, device_id, name, model }: DeviceSource, seenAt: number): DeviceGroup {
     const key = deviceKey({ device, device_id });
-    const group = groups.get(key) ?? { key, device, device_id, name, model, backups: [], inventory: null, last_activity: seenAt };
+    const group = groups.get(key) ?? { key, device, device_id, name, model, backups: [], inventory: null, paired: false, last_activity: seenAt };
     group.last_activity = Math.max(group.last_activity, seenAt);
     groups.set(key, group);
     return group;
   }
   for (const backup of backups) groupOf(backup, backup.created_at).backups.push(backup);
   for (const inventory of inventories) groupOf(inventory, inventory.received_at).inventory = inventory;
+  // Une liseuse tout juste associée n'a encore rien envoyé ; un accès sans identité se gère dans « Associer une liseuse ».
+  for (const { device_id, name, model, created_at, last_used_at } of accesses) {
+    if (device_id !== null) groupOf({ device: name, device_id, name, model }, last_used_at ?? created_at).paired = true;
+  }
   return [...groups.values()].sort((a, b) => b.last_activity - a.last_activity);
 }

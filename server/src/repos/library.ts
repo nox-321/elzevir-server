@@ -28,7 +28,7 @@ export const LIBRARY = `(
          v.publisher, v.published_date, v.description, v.file_path, v.file_hash_md5, v.file_size, v.cover_path, v.format, v.reading_direction,
          v.details_in_file,
          v.status, v.status_source, v.sync_enabled, v.open_since, v.sent_at, v.since_md5, v.added_at, v.updated_at,
-         v.shared, v.held, v.shared_elsewhere, v.trashed_at,
+         v.rating, v.shared, v.held, v.shared_elsewhere, v.trashed_at,
          CASE WHEN v.held OR v.shared_elsewhere THEN NULL ELSE v.trashed_at END AS deleted_at,
          v.held OR (v.mode = 'shared' AND v.shared_elsewhere) AS can_edit,
          v.held AND v.mode = 'private' AS can_share,
@@ -37,7 +37,7 @@ export const LIBRARY = `(
       SELECT e.id, e.user_id, e.book_id, b.title, b.sort_title, b.authors_json, b.series, b.series_index, b.language,
              b.isbn, b.publisher, b.published_date, b.description, b.file_path, b.file_hash_md5, b.file_size, b.cover_path,
              b.format, b.reading_direction, b.details_in_file,
-             e.status, e.status_source, e.sync_enabled, e.open_since, e.sent_at, e.since_md5, e.added_at, e.shared, m.mode,
+             e.status, e.status_source, e.sync_enabled, e.open_since, e.sent_at, e.since_md5, e.added_at, e.rating, e.shared, m.mode,
              MAX(b.updated_at, e.updated_at) AS updated_at,
              e.held_at IS NOT NULL AND e.deleted_at IS NULL AS held,
              EXISTS (SELECT 1 FROM library_entries o
@@ -80,13 +80,14 @@ const RECOGNIZED_HASH = `(${KNOWN_HASH}
 /**
  * Fichiers qui font reconnaître un livre visible sur une liseuse du compte : ses versions connues, et les fichiers que ce
  * compte a lui-même envoyés (`uploaded_files`). `condition` porte sur `b` (`LIBRARY`) et doit désigner le ou les comptes ;
- * elle figure deux fois dans la requête : paramètres nommés. `partial_md5` peut être `NULL`.
+ * elle figure deux fois dans la requête : paramètres nommés. `partial_md5` peut être `NULL`. `edition`, `same_text` : fichier
+ * d'un doublon fusionné avec ce livre, voir `DuplicatesRepo`.
  */
 export const recognizedFiles = (condition: string): string => `
-  SELECT b.user_id, b.id, b.book_id, h.hash_md5, h.partial_md5 FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id
+  SELECT b.user_id, b.id, b.book_id, h.hash_md5, h.partial_md5, NULL AS edition, 1 AS same_text FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id
    WHERE b.deleted_at IS NULL AND ${RECOGNIZED_HASH} AND ${condition}
   UNION
-  SELECT b.user_id, b.id, b.book_id, f.hash_md5, f.partial_md5 FROM ${LIBRARY} b
+  SELECT b.user_id, b.id, b.book_id, f.hash_md5, f.partial_md5, f.edition, f.same_text FROM ${LIBRARY} b
     JOIN uploaded_files f ON f.book_id = b.book_id AND f.user_id = b.user_id
    WHERE b.deleted_at IS NULL AND ${condition}`;
 

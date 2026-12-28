@@ -29,6 +29,11 @@ export function formatLongDate(date: Date): string {
   return date.toLocaleDateString(getLanguage(), { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/** « décembre », pour un mois de 1 à 12. */
+export function formatMonth(month: number): string {
+  return new Date(2024, month - 1, 1).toLocaleDateString(getLanguage(), { month: 'long' });
+}
+
 /** « 14 h 10 » ou « 2:10 PM », au format du compte. */
 export function formatTime(date: Date, format: TimeFormat = getTimeFormat()): string {
   if (format === '12h') {

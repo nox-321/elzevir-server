@@ -127,7 +127,7 @@ interface DownloadFormProps {
 }
 
 /** Le mot de passe est échangé contre une adresse à usage unique, que le navigateur enregistre au fil de l'eau. */
-function DownloadForm({ download, onStarted, onUnauthorized }: DownloadFormProps) {
+export function DownloadForm({ download, onStarted, onUnauthorized }: DownloadFormProps) {
   const t = useTranslate();
   const id = useId();
   const [password, setPassword] = useState('');

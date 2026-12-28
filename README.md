@@ -13,7 +13,10 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog). With several paired e-readers, choose which ones receive it.
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
 - **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
+- **Duplicates and missing volumes**: books that seem to be the same are listed, and you choose which to keep: reading data from both is combined. Series show the volumes you are missing.
+- **Ratings, reviews and a reading goal**: rate and review your books, on the site or on the e-reader (companion plugin 1.6.0 or later), and set a number of books to finish in the year. Private to each account.
 - **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
+- **Corrections made on the e-reader**: a title, an author or a series changed in KOReader is suggested in the web app, where you accept or ignore it (companion plugin 1.6.0 or later).
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists them, where you can name, pin, download or delete them, and the plugin restores them.
 - **Pairing with a code**: connect an e-reader by entering in the web app the code it shows, without typing a password on it. Each e-reader gets its own access, which you can revoke (companion plugin 1.5.0 or later).
 - **Backup of the whole server**: an administrator downloads everything in one zip file, settings and modules included, or schedules automatic copies.
@@ -68,6 +71,7 @@ To connect an e-reader, put an HTTPS reverse proxy in front of the server: the O
 - the list of books on each e-reader, shown in the web library;
 - sending books from the e-reader to the library;
 - highlights and reading time, sent at each sync;
+- suggesting in the web app the details you corrected on the e-reader;
 - installing the fonts uploaded in the web app;
 - status bars at the top and bottom of the page, with presets, a live preview and the items you choose;
 - backup and restore of the KOReader settings.

@@ -10,6 +10,8 @@ import { canOpenPanel } from './modulePanel';
 import { bookPath, editPath, enrichPath, libraryPath, PAIRING_PATH, pageTitle, parseRoute, type Route } from './routes';
 import { BookDetailScreen } from './screens/BookDetailScreen';
 import { BookEditScreen } from './screens/BookEditScreen';
+import { CorrectionsScreen } from './screens/CorrectionsScreen';
+import { DuplicatesScreen } from './screens/DuplicatesScreen';
 import { EnrichScreen } from './screens/EnrichScreen';
 import { HighlightsScreen } from './screens/HighlightsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
@@ -346,6 +348,10 @@ export function App() {
             notify={notify}
             onUnauthorized={handleUnauthorized}
           />
+        ) : route.kind === 'corrections' ? (
+          <CorrectionsScreen onNavigate={navigate} notify={notify} onUnauthorized={handleUnauthorized} />
+        ) : route.kind === 'duplicates' ? (
+          <DuplicatesScreen onNavigate={navigate} notify={notify} onUnauthorized={handleUnauthorized} />
         ) : route.kind === 'settings' ? (
           <SettingsScreen
             user={user}
@@ -383,6 +389,7 @@ export function App() {
             onOpenBook={navigateToBook}
             onEditBook={navigateToEdit}
             onPairDevice={navigateToPairing}
+            onNavigate={navigate}
             notify={notify}
             dismissNotice={dismissNotice}
             onUnauthorized={handleUnauthorized}

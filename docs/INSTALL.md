@@ -138,6 +138,7 @@ The archive is checked entirely before anything changes; add `--check` to stop t
 
 - The replaced data is kept in `/data/avant-restauration-…`, shown at the end. Delete it once you have checked the server: `docker compose exec elzevir rm -r /data/avant-restauration-…`.
 - A backup without the book files leaves those already in `/data/books` in place, and says how many are missing.
+- Such a backup, or a copy of the database alone (`elzevir.avant-NNN.db`), does not match files corrected or [marked](GUIDE.md#marking-the-library) since: e-readers no longer recognize those books. Restore a complete backup instead.
 - Accounts go back to what they were: passwords, sessions and paired e-readers of that day work again, even those revoked since.
 
 On a new machine, do steps 1 and 2 without starting the server (`docker compose build`), then restore. `ADMIN_PASSWORD` is not needed: the accounts are in the backup.

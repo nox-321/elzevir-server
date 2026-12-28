@@ -1,0 +1,33 @@
+import type { DuplicateBook } from './api';
+
+/** Livre proposé à garder : celui qui ne peut pas être retiré, sinon le plus utilisé. Les premiers critères l'emportent. */
+export function suggestedKeep(books: readonly DuplicateBook[]): number | null {
+  const score = (book: DuplicateBook): number[] => [
+    Number(!book.can_remove),
+    Number(book.on_device),
+    book.progress?.percentage ?? 0,
+    book.highlights,
+    book.reading_seconds,
+    Number(book.has_cover),
+  ];
+  let best: DuplicateBook | null = null;
+  for (const book of books) {
+    if (best === null || compare(score(book), score(best)) > 0) best = book;
+  }
+  return best?.id ?? null;
+}
+
+function compare(a: readonly number[], b: readonly number[]): number {
+  const index = a.findIndex((value, at) => value !== b[at]);
+  return index === -1 ? 0 : (a[index] ?? 0) - (b[index] ?? 0);
+}
+
+/** Livres à mettre à la corbeille si l'on garde `keep`, sans ceux que l'on a laissés de côté. */
+export function booksToRemove(books: readonly DuplicateBook[], keep: number | null, excluded: ReadonlySet<number>): DuplicateBook[] {
+  return books.filter((book) => book.id !== keep && book.can_remove && !excluded.has(book.id));
+}
+
+/** Le livre gardé devient partagé, car l'un des livres écartés l'était. */
+export function becomesShared(books: readonly DuplicateBook[], keep: number | null, removed: readonly DuplicateBook[]): boolean {
+  return removed.some(({ shared }) => shared) && books.some((book) => book.id === keep && !book.shared && !book.shared_elsewhere);
+}

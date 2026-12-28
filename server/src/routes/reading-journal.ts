@@ -20,12 +20,12 @@ const MAX_DAYS = 10_000;
 const PAGE_SIZE = 100;
 const FIRST_DAY = '2007-01-01';
 
-const hash = z
+export const hash = z
   .string()
   .regex(/^[0-9a-f]{32}$/i, { message: issueKey('inventory.hash') })
   .transform((value) => value.toLowerCase());
 
-const envelope = {
+export const envelope = {
   format: z.literal(1),
   device_id: z.string().regex(/^[0-9a-f]{32}$/i, { message: issueKey('device.id') }),
 };
@@ -36,7 +36,7 @@ function isDay(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
 
-const text = (max: number) =>
+export const text = (max: number) =>
   z
     .string()
     .max(max)
@@ -208,10 +208,16 @@ export function createStatisticsRouter({ statistics }: { statistics: StatisticsR
   router.get('/', (req, res) => {
     res.json(statistics.forYear(userId(req), parseWith(schema, req.query).year));
   });
+  const goalSchema = z.strictObject({ year: z.number().int().min(1970).max(9999), books: z.number().int().min(1).max(10_000).nullable() });
+  router.put('/goal', (req, res) => {
+    const { year, books } = parseWith(goalSchema, req.body);
+    statistics.setGoal(userId(req), year, books);
+    res.status(204).end();
+  });
   return router;
 }
 
-const noStore: express.RequestHandler = (_req, res, next) => {
+export const noStore: express.RequestHandler = (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
 };

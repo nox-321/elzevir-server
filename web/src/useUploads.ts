@@ -45,7 +45,7 @@ export function useUploads(options: UseUploadsOptions) {
       setState(id, { kind: 'sending', fraction: 0 });
       try {
         const created = await api.uploadBook(file, (fraction) => setState(id, { kind: 'sending', fraction }));
-        setState(id, { kind: 'done', bookId: created.id });
+        setState(id, { kind: 'done', bookId: created.id, duplicate: created.probable_duplicate });
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           queueRef.current = [];

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Express } from 'express';
-import { createApp, createModules, type AppDeps } from '../../src/app.js';
+import { createApp, createMarking, createModules, type AppDeps } from '../../src/app.js';
 import { AttemptLimiter } from '../../src/auth/bruteforce.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { SessionService } from '../../src/auth/session.js';
@@ -14,15 +14,22 @@ import { openDatabase, type Db } from '../../src/db.js';
 import { md5String } from '../../src/epub/hash.js';
 import type { EpubContext } from '../../src/epub/types.js';
 import { AnnotationsRepo } from '../../src/repos/annotations.js';
+import { ProposalsRepo } from '../../src/repos/proposals.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
 import { DeviceAccessRepo } from '../../src/repos/device-access.js';
+import { DevicesRepo } from '../../src/repos/devices.js';
+import { DuplicatesRepo } from '../../src/repos/duplicates.js';
 import { FontsRepo } from '../../src/repos/fonts.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
+import type { LibraryMarking, LibraryMarkingDeps } from '../../src/library/marking.js';
 import type { ModuleManager, ModuleTimings } from '../../src/modules/manager.js';
+import { MarkingRepo } from '../../src/repos/marking.js';
 import { ModulesRepo } from '../../src/repos/modules.js';
 import { ProgressRepo } from '../../src/repos/progress.js';
 import { ProviderTokensRepo } from '../../src/repos/provider-tokens.js';
+import { ReviewsRepo } from '../../src/repos/reviews.js';
+import { SeriesGapsRepo } from '../../src/repos/series-gaps.js';
 import { ShelvesRepo } from '../../src/repos/shelves.js';
 import { StatisticsRepo } from '../../src/repos/statistics.js';
 import { ServerBackups, type ServerBackupsOptions } from '../../src/server-backup/service.js';
@@ -44,6 +51,7 @@ export interface TestContext {
   epub: EpubContext;
   modules: ModuleManager;
   serverBackups: ServerBackups;
+  marking: LibraryMarking;
   app: Express;
   adminId: number;
   memberId: number;
@@ -54,7 +62,11 @@ export interface TestContext {
 /** Instance complète (base SQLite sur fichier temporaire, serveur HTTP sur un port libre). */
 export async function createTestContext(
   envOverrides: Record<string, string> = {},
-  { moduleTimings, backupOptions, ...overrides }: Partial<AppDeps> & { moduleTimings?: Partial<ModuleTimings>; backupOptions?: ServerBackupsOptions } = {},
+  { moduleTimings, backupOptions, markingOptions, ...overrides }: Partial<AppDeps> & {
+    moduleTimings?: Partial<ModuleTimings>;
+    backupOptions?: ServerBackupsOptions;
+    markingOptions?: Pick<LibraryMarkingDeps, 'freeBytes' | 'waitMs'>;
+  } = {},
 ): Promise<TestContext> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'elzevir-test-'));
   const config = loadConfig({
@@ -83,11 +95,17 @@ export async function createTestContext(
   const progress = new ProgressRepo(db);
   const modules = createModules({ config, users, books, progress }, new ModulesRepo(db), moduleTimings);
   const serverBackups = new ServerBackups({ config, db }, backupOptions);
+  const marking = createMarking({ config, books, serverBackups }, new MarkingRepo(db), markingOptions);
   const app = createApp({
+    marking,
     serverBackups,
     config,
     users,
     deviceAccess: new DeviceAccessRepo(db, secret),
+    devices: new DevicesRepo(db),
+    duplicates: new DuplicatesRepo(db, books),
+    gaps: new SeriesGapsRepo(db),
+    reviews: new ReviewsRepo(db),
     books,
     shelves,
     sessions,
@@ -97,6 +115,7 @@ export async function createTestContext(
     fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
+    proposals: new ProposalsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
     modules,
@@ -117,6 +136,7 @@ export async function createTestContext(
     limiter,
     modules,
     serverBackups,
+    marking,
     app,
     adminId,
     memberId: member.id,
@@ -124,6 +144,7 @@ export async function createTestContext(
     baseUrl: `http://127.0.0.1:${port}`,
     close: async () => {
       await serverBackups.stop();
+      await marking.shutdown();
       await modules.shutdown();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       db.close();

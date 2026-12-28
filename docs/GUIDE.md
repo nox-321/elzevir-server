@@ -18,6 +18,9 @@ The web interface is available in French and English; more languages can be adde
 - **Duplicates are stored once**: a file another account already has joins your library without a second copy. States, shelves, progress, trash and e-reader flags stay personal; the book's details are common, so a correction applies to every account that sees the book.
 - **Account management** for administrators, in Settings → Accounts: create accounts, reset passwords, change roles, delete accounts (the books nobody else has are taken over or erased).
 - EPUB upload with cover extraction. Metadata (title, authors, series, volume, language, ISBN…) is **written into the file**.
+- **Elzevir identifier**: each book has its own, written into its file the next time it is corrected, next to the ISBN and the other identifiers, which do not change. When an added file carries the identifier of a book you already have, Elzevir reports a **probable duplicate**; nothing is [merged](#duplicates) by itself. An administrator can [write it in all the files](#marking-the-library) at once.
+- **[Duplicates](#duplicates)**: books that seem to be the same, to merge or to keep apart.
+- **Missing volumes**: when the library is filtered by series, the whole numbers missing between 1 and your last volume, also counted in the list of series. **Ignore** hides them; a gap that appears later, further in the series, is announced again.
 - **CBZ comics**, 300 MB at most: the cover is the first page, and the details come from `ComicInfo.xml` (title, series, volume, authors, summary, language, reading direction…) or, failing that, from the file name (`Series - 03 - Title.cbz`). Corrections are **written into the file**: a new `ComicInfo.xml` is added at the end, the pages are neither moved nor recompressed, and fields Elzevir does not know are kept. Going back to the original details gives back the original file, byte for byte. As with an EPUB, the e-reader gets the corrected file only once you flag the book again. KOReader itself does not show `ComicInfo.xml` details (checked with 2026.07.1); other comic readers do.
 - **Metadata lookup** on Open Library and Google Books, with a confidence score and field-by-field approval. EPUB only.
 - "To read", "reading", "read" and "archived" states, shelves, multi-selection, trash.
@@ -27,7 +30,9 @@ The web interface is available in French and English; more languages can be adde
 - Your **e-reader backups**: name, pin, download or delete them. A pinned backup is never deleted automatically (10 at most per account).
 - **On the e-reader**: markers, filters and book details tell the books waiting to be sent (**To send**) from those already **On the e-reader**, as of its last inventory. A book downloaded since then counts as being there; without the companion plugin there is no inventory, so every downloaded book does.
 - **Highlights**: the passages you highlight and the notes you take on the e-reader, by book, with search and Markdown export; the first ones also appear in the book's details.
-- **Statistics**: time read, calendar of reading days, time per book and books finished, year by year, as measured by the e-reader.
+- **Statistics**: time read, calendar of reading days, time per book and books finished, year by year, as measured by the e-reader. The review of the year adds the months and the authors read.
+- **Reading goal**: a number of books to finish in the year, with your progress. A finished book counts wherever it was read.
+- **Rating and review**: from 1 to 5 stars, and a free text, in the book's details. Only you can see them, even for a shared book. The library can be filtered and sorted by rating. With version 1.6.0 of the companion plugin, those written in KOReader arrive at each sync; nothing goes back to the e-reader. The first time an e-reader sends them, what you already wrote on the site is kept; afterwards, the latest change wins. Removing one on the e-reader never erases one typed on the site.
 
 ### E-reader
 
@@ -37,9 +42,11 @@ The web interface is available in French and English; more languages can be adde
 - **Next volume, automatically** (off by default, per account: Settings → E-reader): when you finish a book in a series, on the e-reader, in the web reader or by hand, the next volume is flagged for the e-reader you finished it on if it is paired, or for all of them. Nothing happens if it is missing (after volume 2, volume 4 is not sent instead of 3), already started, finished or archived, or already on that e-reader (on any of them, if the book was not finished on a paired one). This is done once per finished book: if you unflag the next volume, it stays unflagged.
 - **Progress sync** (kosync): the e-reader reports its position and Elzevir derives the book's state. The web reader picks it up; web positions are not sent to the e-reader, except for comics (CBZ), whose pages are plain numbers: KOReader then offers to go to the page you reached in the browser, according to its own sync settings.
 - **Pairing with a code**: Settings → E-reader → Pair an e-reader. The e-reader receives its own access to the catalog, the companion plugin's data and progress sync, never to the web app. Paired e-readers are listed there and can be revoked (20 at most per account).
+- **Rename or forget an e-reader**: Settings → My e-readers. The name chosen there replaces the one the e-reader sends. **Forget** revokes its access and erases its pending sends and its inventory; its backups, highlights and reading time are kept, and nothing is deleted from it. An e-reader set up with the password reappears at its next sync.
 - **Settings backups**: stores the KOReader settings sent by the [companion plugin](#companion-plugin), without passwords.
 - **Inventory**: the companion plugin reports which books are on the e-reader, as fingerprints only (no title or file name). Nothing is sent or deleted as a result.
 - **Highlights and reading time**: sent by the companion plugin (1.2.1 or later) at each sync, one way: nothing changes on the e-reader. Removing a highlight there removes it here; removing the book does not. Several e-readers do not erase each other. Only you can see them, even for a shared book.
+- **Corrections made on the e-reader**: title, authors, series, volume, language and summary changed in KOReader's "Book information" are sent by the companion plugin (1.6.0 or later) and listed under **Changes made on e-readers**, from a banner in the library or Settings → E-reader. Each shows the current value and the new one: **Accept** corrects the book as if you had done it on the site, **Ignore** drops it, and the same value is not suggested again. Nothing is replaced without your consent, and going back to the original value on the e-reader withdraws the suggestion. You need the right to edit the book. Covers are not concerned.
 - **Books sent from the e-reader**: EPUB (100 MB at most) and CBZ (300 MB) files missing from the library can be added from the e-reader, one by one, on request. CBZ files need version 1.2.0 of the companion plugin. A book you deleted from the library does not come back this way.
 - **Fonts**: TrueType and OpenType files uploaded in Settings → E-reader → Fonts are installed in KOReader at the next sync by the companion plugin (1.4.2 or later), and removed from it once deleted here. 10 MB per file, 40 fonts and 100 MB per account, visible to that account only. Check that the license of the font allows it. The web reader does not use them.
 
@@ -56,6 +63,7 @@ The web interface is available in French and English; more languages can be adde
 - Some CBZ files cannot be changed safely (ZIP64, archive comment, data before or after the archive, or a corrected file that would exceed 300 MB). Corrections then stay in Elzevir, and the book's page says so.
 - A CBZ is refused if it holds more than 5,000 files, more than 1 GB once unpacked, an encrypted file, or mostly files other than JPEG, PNG, WebP and GIF images.
 - Books imported before duplicate detection and corrected since may not be recognized, and are then stored twice.
+- A volume number corrected on the e-reader is only suggested if the book has a series, there or in Elzevir.
 - The inventory dates from the e-reader's last report. A file changed outside Elzevir is not recognized; nor is an original file uploaded before this was tracked, until it is sent again.
 - Reading time comes from KOReader's own statistics: nothing if they are disabled, and reading in the browser is not counted. Books finished before this feature existed are dated from their last reading day.
 - On a phone, the trash is reached from the settings.
@@ -97,7 +105,30 @@ Administrators find it in Settings → Server backup:
 - **Download a backup**: the whole server in one zip file, made while it runs, after confirming the password. "Without the book files" is much smaller, but books cannot be restored from it.
 - **Automatic copy**: off by default, daily or weekly, with the number of copies to keep (3 by default). They go to `BACKUP_DIR`; on the same disk as the data, they do not protect against losing that disk.
 
+- Before [marking the library](#marking-the-library), download a complete one.
+
 The file contains the password hashes and the modules' secrets: keep it safe. Restoring is done from the command line, see [`INSTALL.md`](INSTALL.md#backup-and-restore).
+
+### Duplicates
+
+Settings → Library → **Duplicates**, or the banner in the library, lists the books you see that have the same Elzevir identifier, the same ISBN, or the same title and an author in common (case, accents and punctuation aside). Two different volumes of a series are never brought together by title or ISBN. **Nothing is merged without your approval.**
+
+- **Merge**: choose the book to keep. The other goes to the trash, after confirmation. With three books or more, untick those that are something else.
+- What you have on both is combined on the book you keep: the most advanced state and position, highlights, reading time, shelves, pending sends, the latest rating. Two different reviews are put one after the other. For the other accounts that had the discarded book in a common library, the same applies.
+- **E-readers download nothing again.** A copy of the discarded book that stays on an e-reader is still recognized as the book you keep. If the two files differ, positions are not exchanged between them, since they would not point to the same place: the site shows the most advanced one.
+- A book received from another account, or that another account also shares, can be kept but not discarded. If the discarded book was shared, the one you keep becomes shared.
+- Restoring the discarded book from the trash gives it back its own files, but does not undo what was combined.
+- **Not duplicates**: these books are no longer suggested together, for your account.
+
+### Marking the library
+
+Settings → Library → **Mark the library** (administrators) writes each book's Elzevir identifier into its file, so that it can still be recognized after another program has changed it. This is optional: books get it anyway the next time they are corrected.
+
+- **It rewrites the files of the library.** Download a complete backup first: the panel offers it.
+- Each file is checked, rewritten next to the original, checked again, and only then put in its place. In an EPUB, only the package file (OPF) changes. In a CBZ, a new `ComicInfo.xml` is added at the end and the pages are not touched. Stopping, a power cut or a full disk leaves every book whole, and marking resumes where it stopped.
+- Damaged files, and those that cannot be changed safely, are left as they are and listed with the reason.
+- **E-readers download nothing again.** Their copies stay recognized, with their progress, highlights and reading time.
+- The server can be used meanwhile. Marking pauses while a server backup runs.
 
 ### Sharing
 
@@ -122,7 +153,7 @@ Any e-reader running KOReader works with its built-in OPDS and "Progress sync" p
 
 [**elzevir-companion**](https://github.com/nox-321/elzevir-companion) is an optional KOReader plugin that adds an "Elzevir" menu: catalog and progress sync set up in one step, "Sync now", simplified menus, an optional top bar while reading, backup and restore of the KOReader settings, the inventory of the books on the e-reader, your highlights and reading time, and your fonts. Installation is described in its repository.
 
-It uses the server's login and sync key, or [pairing with a code](COMPANION.md#pairing-with-a-code) (`/device/pair`), the `/opds/recent` feed, kosync, `/device/info`, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/received`, `/device/books` and `/device/fonts`: see [`COMPANION.md`](COMPANION.md).
+It uses the server's login and sync key, or [pairing with a code](COMPANION.md#pairing-with-a-code) (`/device/pair`), the `/opds/recent` feed, kosync, `/device/info`, `/device/backups`, `/device/inventory`, `/device/annotations`, `/device/statistics`, `/device/reviews`, `/device/received`, `/device/books` and `/device/fonts`: see [`COMPANION.md`](COMPANION.md).
 
 ## Development
 

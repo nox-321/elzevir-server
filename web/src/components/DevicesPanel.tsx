@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
-import { ApiError, api, backupFileUrl, formatError, type DeviceBackup, type DeviceInventory } from '../api';
+import { ApiError, api, backupFileUrl, formatError, type DeviceAccess, type DeviceBackup, type DeviceInventory } from '../api';
 import { backupFileLabel, deviceLabel, groupBackupsByDevice, type DeviceGroup } from '../backups';
 import { focusById } from '../focus';
 import { capitalize, formatElapsed, formatFileSize, formatMoment } from '../format';
@@ -12,16 +12,19 @@ import { SettingsRow } from './SettingsRow';
 
 interface DevicesPanelProps {
   notify: Notify;
+  /** Une liseuse a été renommée ou oubliée. */
+  onChanged: () => void;
   onUnauthorized: () => void;
 }
 
 interface DeviceData {
   backups: DeviceBackup[];
   inventories: DeviceInventory[];
+  accesses: DeviceAccess[];
 }
 
 /** Liseuses connues, avec leur dernier inventaire et leurs sauvegardes. `<bdi>` : ces textes viennent de la liseuse. */
-export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
+export function DevicesPanel({ notify, onChanged, onUnauthorized }: DevicesPanelProps) {
   const t = useTranslate();
   const language = useLanguage();
   const [data, setData] = useState<DeviceData | null>(null);
@@ -30,8 +33,8 @@ export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [backups, inventories] = await Promise.all([api.listBackups(), api.listInventories()]);
-      setData({ backups, inventories });
+      const [backups, inventories, accesses] = await Promise.all([api.listBackups(), api.listInventories(), api.listDeviceAccesses()]);
+      setData({ backups, inventories, accesses });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onUnauthorized();
       else setError(formatError(err));
@@ -56,7 +59,7 @@ export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
     );
   }
   if (!data) return <p className="backup-message muted">{t('devices.loading')}</p>;
-  const groups = groupBackupsByDevice(data.backups, data.inventories);
+  const groups = groupBackupsByDevice(data.backups, data.inventories, data.accesses);
   if (groups.length === 0) {
     return (
       <div className="backup-message">
@@ -72,10 +75,22 @@ export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
   }
 
   function handleForgotten(group: DeviceGroup) {
-    const key = group.backups.length > 0 ? 'inventories.forgottenBackups' : 'inventories.forgotten';
+    const { device_id, backups, inventory } = group;
+    const key = backups.length > 0 ? (device_id === null ? 'inventories.forgottenBackups' : 'devices.forgottenBackups') : 'inventories.forgotten';
     notify('info', t(key, { device: deviceLabel(group) }));
-    setData((prev) => prev && { ...prev, inventories: prev.inventories.filter(({ id }) => id !== group.inventory?.id) });
+    if (device_id === null) {
+      setData((prev) => prev && { ...prev, inventories: prev.inventories.filter(({ id }) => id !== inventory?.id) });
+    } else {
+      onChanged();
+      void load();
+    }
     focusById('settings-devices');
+  }
+
+  function handleRenamed(name: string) {
+    notify('info', t('devices.renamed', { device: name }));
+    onChanged();
+    void load();
   }
 
   /** `null` : sauvegarde supprimée. */
@@ -97,6 +112,7 @@ export function DevicesPanel({ notify, onUnauthorized }: DevicesPanelProps) {
       key={group.key}
       group={group}
       onForgotten={() => handleForgotten(group)}
+      onRenamed={handleRenamed}
       onBackupChange={handleBackupChange}
       onUnauthorized={onUnauthorized}
     />
@@ -108,11 +124,12 @@ type BackupChange = (id: number, change: Partial<DeviceBackup> | null) => void;
 interface DeviceRowProps {
   group: DeviceGroup;
   onForgotten: () => void;
+  onRenamed: (name: string) => void;
   onBackupChange: BackupChange;
   onUnauthorized: () => void;
 }
 
-function DeviceRow({ group, onForgotten, onBackupChange, onUnauthorized }: DeviceRowProps) {
+function DeviceRow({ group, onForgotten, onRenamed, onBackupChange, onUnauthorized }: DeviceRowProps) {
   const t = useTranslate();
   const { backups, inventory, model, device_id } = group;
   const label = deviceLabel(group);
@@ -133,6 +150,7 @@ function DeviceRow({ group, onForgotten, onBackupChange, onUnauthorized }: Devic
       hint={origin && origin !== label ? t('devices.hint', { origin, activity }) : activity}
     >
       {device_id === null && <p className="settings-row-hint">{t('devices.unidentifiedNote')}</p>}
+      {device_id !== null && <RenameDevice deviceId={device_id} name={label} onRenamed={onRenamed} onUnauthorized={onUnauthorized} />}
 
       <h4 className="settings-guide-title">{t('inventories.title')}</h4>
       {inventory ? (
@@ -166,10 +184,14 @@ function DeviceRow({ group, onForgotten, onBackupChange, onUnauthorized }: Devic
         <p className="muted">{t('backups.none')}</p>
       )}
 
-      {inventory && (
+      {(inventory || group.paired) && (
         <ForgetDevice
-          inventory={inventory}
-          hasBackups={backups.length > 0}
+          forget={() => (device_id === null ? api.forgetInventory(inventory?.id ?? 0) : api.forgetDevice(device_id))}
+          detail={
+            device_id !== null
+              ? t(backups.length > 0 ? 'devices.forgetDetailBackups' : 'devices.forgetDetail')
+              : t(backups.length > 0 ? 'inventories.forgetDetailBackups' : 'inventories.forgetDetail')
+          }
           onForgotten={onForgotten}
           onUnauthorized={onUnauthorized}
         />
@@ -301,14 +323,63 @@ function BackupDetails({ backup, onChange, onUnauthorized }: BackupDetailsProps)
   );
 }
 
+interface RenameDeviceProps {
+  deviceId: string;
+  name: string;
+  onRenamed: (name: string) => void;
+  onUnauthorized: () => void;
+}
+
+function RenameDevice({ deviceId, name, onRenamed, onUnauthorized }: RenameDeviceProps) {
+  const t = useTranslate();
+  const id = useId();
+  const [draft, setDraft] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setDraft(name), [name]);
+
+  async function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.renameDevice(deviceId, draft.trim());
+      onRenamed(draft.trim());
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onUnauthorized();
+      else setError(formatError(err));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form className="field" onSubmit={(event) => void rename(event)} noValidate>
+      <label htmlFor={id}>{t('devices.name')}</label>
+      <div className="copy-row">
+        <input id={id} type="text" autoComplete="off" maxLength={40} value={draft} onChange={(event) => setDraft(event.target.value)} />
+        <button type="submit" className="btn" disabled={busy || draft.trim() === '' || draft.trim() === name}>
+          {t('common.save')}
+        </button>
+      </div>
+      <p className="settings-row-hint">{t('devices.nameHint')}</p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 interface ForgetDeviceProps {
-  inventory: DeviceInventory;
-  hasBackups: boolean;
+  forget: () => Promise<void>;
+  /** Ce que la personne perd et ce qu'elle garde. */
+  detail: string;
   onForgotten: () => void;
   onUnauthorized: () => void;
 }
 
-function ForgetDevice({ inventory, hasBackups, onForgotten, onUnauthorized }: ForgetDeviceProps) {
+function ForgetDevice({ forget, detail, onForgotten, onUnauthorized }: ForgetDeviceProps) {
   const t = useTranslate();
   const buttonId = useId();
   const [asked, setAsked] = useState(false);
@@ -320,11 +391,11 @@ function ForgetDevice({ inventory, hasBackups, onForgotten, onUnauthorized }: Fo
     focusById(buttonId);
   }
 
-  async function forget() {
+  async function confirm() {
     setBusy(true);
     setError(null);
     try {
-      await api.forgetInventory(inventory.id);
+      await forget();
       onForgotten();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -347,12 +418,12 @@ function ForgetDevice({ inventory, hasBackups, onForgotten, onUnauthorized }: Fo
       {asked ? (
         <ConfirmActions
           question={t('inventories.forgetQuestion')}
-          detail={t(hasBackups ? 'inventories.forgetDetailBackups' : 'inventories.forgetDetail')}
+          detail={detail}
           confirmLabel={t('inventories.forgetConfirm')}
           busyLabel={t('common.deleting')}
           busy={busy}
           onCancel={close}
-          onConfirm={() => void forget()}
+          onConfirm={() => void confirm()}
         />
       ) : (
         <button type="button" id={buttonId} className="btn btn-danger" onClick={() => setAsked(true)}>

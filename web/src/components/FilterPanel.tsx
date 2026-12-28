@@ -1,5 +1,6 @@
-import type { BookFormat, BookStatus, DeviceFilter, SeriesSummary, ShareFilter, ShelfSummary } from '../api';
+import type { BookFormat, BookSort, BookStatus, DeviceFilter, RatingFilter, SeriesSummary, ShareFilter, ShelfSummary } from '../api';
 import { useTranslate } from '../i18n/useTranslate';
+import { countGaps } from '../series';
 import type { ViewMode } from './BookCard';
 import { ViewToggle } from './ViewToggle';
 
@@ -22,6 +23,10 @@ interface FilterPanelProps {
   shelfId: number | null;
   shelves: readonly ShelfSummary[];
   onShelfChange: (shelfId: number | null) => void;
+  rating: RatingFilter | null;
+  onRatingChange: (rating: RatingFilter | null) => void;
+  sort: BookSort;
+  onSortChange: (sort: BookSort) => void;
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
   /** Nombre de livres trouvés ; `null` pendant le chargement. */
@@ -29,6 +34,8 @@ interface FilterPanelProps {
   onReset: () => void;
   onClose: () => void;
 }
+
+const RATINGS: readonly RatingFilter[] = [5, 4, 3, 2, 1, 'none'];
 
 export function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
   return (
@@ -102,6 +109,7 @@ export function FilterPanel(props: FilterPanelProps) {
           {props.seriesList.map((entry) => (
             <option key={entry.series} value={entry.series}>
               {entry.series} ({entry.count})
+              {entry.missing.length > 0 && ` · ${t('gaps.count', { count: countGaps(entry.missing) })}`}
             </option>
           ))}
         </select>
@@ -120,6 +128,30 @@ export function FilterPanel(props: FilterPanelProps) {
               {shelf.name} ({shelf.book_count})
             </option>
           ))}
+        </select>
+      </div>
+
+      <div className="filter-group">
+        <label htmlFor="rating-filter">{t('filters.rating')}</label>
+        <select
+          id="rating-filter"
+          value={props.rating ?? ''}
+          onChange={(event) => props.onRatingChange(RATINGS.find((rating) => String(rating) === event.target.value) ?? null)}
+        >
+          <option value="">{t('filters.allRatings')}</option>
+          {RATINGS.map((rating) => (
+            <option key={rating} value={rating}>
+              {rating === 'none' ? t('filters.noRating') : t('review.stars', { count: rating })}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="filter-group">
+        <label htmlFor="book-sort">{t('filters.sort')}</label>
+        <select id="book-sort" value={props.sort} onChange={(event) => props.onSortChange(event.target.value === 'rating' ? 'rating' : 'added')}>
+          <option value="added">{t(props.shelfId === null ? 'filters.sort.added' : 'filters.sort.shelf')}</option>
+          <option value="rating">{t('filters.sort.rating')}</option>
         </select>
       </div>
 

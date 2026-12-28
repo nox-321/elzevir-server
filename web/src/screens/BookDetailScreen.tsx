@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookDetail, type BookStatus } from '../api';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookDetail, type BookStatus, type ProbableDuplicate } from '../api';
 import { deviceKey, deviceLabel } from '../backups';
 import { BookHighlights } from '../components/BookHighlights';
+import { BookReview } from '../components/BookReview';
 import { BookCover } from '../components/BookCover';
 import { ConfirmActions } from '../components/ConfirmActions';
 import { BackIcon, ChevronIcon, DeviceCheckIcon, DeviceIcon, MoreIcon, PencilIcon, ReadingIcon, SearchIcon, ShareIcon, TrashIcon } from '../components/Icons';
@@ -11,7 +12,7 @@ import { SendMenu } from '../components/SendMenu';
 import { focusById } from '../focus';
 import { formatAuthors, formatFileSize, formatLanguage, formatMoment, formatPercent, formatPublishedDate, formatSentAt, formatSeries, formatSighting } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
-import { PAIRING_PATH, readPath } from '../routes';
+import { bookPath, PAIRING_PATH, readPath } from '../routes';
 import { asksDevice, isFirstServed, SEND_LABELS, sendState, type SendChoice, type SendState } from '../sending';
 import { isReceived, trashConsequence, unshareConsequence } from '../sharing';
 import { useBookDetail } from '../useBookDetail';
@@ -108,6 +109,12 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
       if (err instanceof ApiError && err.status === 401) onUnauthorized();
       else setError(formatError(err));
     }
+  }
+
+  function follow(event: MouseEvent<HTMLAnchorElement>, duplicate: ProbableDuplicate | null) {
+    if (!duplicate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onNavigate(bookPath(duplicate.id));
   }
 
   function closeActions() {
@@ -324,6 +331,14 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
               )}
             </div>
             {!book.details_in_file && <p className="muted">{t('detail.fileNotUpdated')}</p>}
+            {book.probable_duplicate && (
+              <p className="muted">
+                {t('detail.duplicate')}{' '}
+                <a href={bookPath(book.probable_duplicate.id)} onClick={(event) => follow(event, book.probable_duplicate)}>
+                  {book.probable_duplicate.title}
+                </a>
+              </p>
+            )}
 
             {error && (
               <p className="form-error" role="alert">
@@ -371,6 +386,14 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
                 <p>{book.description}</p>
               </section>
             )}
+
+            <BookReview
+              key={book.id}
+              book={book}
+              onChange={(review) => setBook((prev) => prev && { ...prev, ...review })}
+              notify={notify}
+              onUnauthorized={onUnauthorized}
+            />
 
             <BookHighlights bookId={book.id} onNavigate={onNavigate} />
           </div>

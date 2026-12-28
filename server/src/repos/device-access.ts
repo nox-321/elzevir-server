@@ -4,7 +4,7 @@ import type { Db } from '../db.js';
 import { md5String } from '../epub/hash.js';
 import { msg } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
-import type { DeviceIdentity } from './devices.js';
+import { deviceName, type DeviceIdentity } from './devices.js';
 
 export const PAIRING_SECONDS = 600;
 /** Accès par compte. */
@@ -28,6 +28,7 @@ const LAST_USED_STEP = 60;
 /** Accès d'une liseuse, sans sa valeur, que le serveur ne connaît plus. Dates en secondes (epoch). */
 export interface DeviceToken {
   id: number;
+  device_id: string;
   name: string;
   model: string;
   created_at: number;
@@ -164,6 +165,7 @@ export class DeviceAccessRepo {
       if (pairing.user_id === null) return { status: 'pending' };
       const user = this.db.prepare<[number], { username: string }>('SELECT username FROM users WHERE id = ?').get(pairing.user_id);
       if (!user) return { status: 'gone' };
+      const name = deviceName(this.db, pairing.user_id, pairing.device_id, pairing.name);
       const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
       this.db.prepare('DELETE FROM device_pairings WHERE id = ?').run(pairing.id);
       this.db.prepare('DELETE FROM device_tokens WHERE user_id = ? AND device_id = ?').run(pairing.user_id, pairing.device_id);
@@ -172,7 +174,7 @@ export class DeviceAccessRepo {
           `INSERT INTO device_tokens (user_id, device_id, name, model, token_sha256, sync_key_sha256, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(pairing.user_id, pairing.device_id, pairing.name, pairing.model, sha256(token), sha256(md5String(token)), this.seconds());
+        .run(pairing.user_id, pairing.device_id, name, pairing.model, sha256(token), sha256(md5String(token)), this.seconds());
       return { status: 'paired', username: user.username, token };
     });
     return run.immediate();
@@ -182,12 +184,17 @@ export class DeviceAccessRepo {
   list(userId: number): DeviceToken[] {
     return this.db
       .prepare<[number], DeviceToken>(
-        `SELECT t.id, COALESCE(d.name, t.name) AS name, COALESCE(d.model, t.model) AS model, t.created_at, t.last_used_at
+        `SELECT t.id, t.device_id, COALESCE(d.name, t.name) AS name, COALESCE(d.model, t.model) AS model, t.created_at, t.last_used_at
            FROM device_tokens t
            LEFT JOIN devices d ON d.id = (SELECT id FROM devices WHERE user_id = t.user_id AND lower(device_id) = t.device_id LIMIT 1)
           WHERE t.user_id = ? ORDER BY t.id`,
       )
       .all(userId);
+  }
+
+  /** Identifiant de la liseuse à qui est cet accès. */
+  deviceIdOf(tokenId: number): string | null {
+    return this.db.prepare<[number], { device_id: string }>('SELECT device_id FROM device_tokens WHERE id = ?').get(tokenId)?.device_id ?? null;
   }
 
   revoke(userId: number, id: number): boolean {

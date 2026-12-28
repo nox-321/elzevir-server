@@ -15,6 +15,7 @@ import {
   MoreIcon,
   ReadIcon,
   ReadingIcon,
+  StarIcon,
   ToReadIcon,
   type IconProps,
 } from './Icons';
@@ -102,6 +103,13 @@ export function BookCard({
       <span className="book-title">{book.title}</span>
       <span className="book-authors">{authors}</span>
     </>
+  );
+
+  const rating = book.rating !== null && (
+    <span className="book-rating" role="img" aria-label={t('review.stars', { count: book.rating })}>
+      <StarIcon size={14} />
+      {book.rating}
+    </span>
   );
 
   const trigger = !selecting && (
@@ -193,6 +201,7 @@ export function BookCard({
               {series && <p className="book-series">{series}</p>}
               <div className="book-tags">
                 <span className={`status-badge status-badge--${book.status}`}>{t(`status.${book.status}`)}</span>
+                {rating}
                 {book.on_device && (
                   <span className="shelf-tag device-tag">
                     <DeviceCheckIcon size={14} />
@@ -220,6 +229,7 @@ export function BookCard({
             <StatusIcon />
             {formatStatus(book.status, book.progress)}
           </span>
+          {rating}
           {trigger}
         </div>
       )}

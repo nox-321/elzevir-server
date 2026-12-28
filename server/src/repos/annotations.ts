@@ -40,8 +40,11 @@ interface Row extends Annotation {
   authors_json: string;
 }
 
-/** Empreinte → livre visible du compte ; une empreinte commune à plusieurs livres n'y est pas. Paramètre `@userId`. */
-export const FINGERPRINTS = `(SELECT partial_md5, MIN(id) AS id FROM (${recognizedFiles('b.user_id = @userId')})
+/**
+ * Empreinte → livre visible du compte ; une empreinte commune à plusieurs livres n'y est pas. `edition` : doublon fusionné avec
+ * ce livre dont elle est la seule. Paramètre `@userId`.
+ */
+export const FINGERPRINTS = `(SELECT partial_md5, MIN(id) AS id, CASE WHEN COUNT(edition) = COUNT(*) THEN MIN(edition) END AS edition FROM (${recognizedFiles('b.user_id = @userId')})
   WHERE partial_md5 IS NOT NULL GROUP BY partial_md5 HAVING COUNT(DISTINCT id) = 1)`;
 
 const passageKey = ({ text, created_at }: Pick<AnnotationInput, 'text' | 'created_at'>): string => JSON.stringify([text, created_at]);
@@ -91,6 +94,33 @@ export class AnnotationsRepo {
             AND NOT EXISTS (SELECT 1 FROM fingerprints f JOIN present p ON p.id = f.id WHERE f.partial_md5 = annotation_sources.partial_md5)`,
       )
       .run({ userId, deviceId, inventoryId });
+  }
+
+  /**
+   * Fige ce que cette liseuse a envoyé de ces livres. Elle réunit les copies d'un livre : quand l'une d'elles, venue d'un doublon
+   * fusionné, la quitte, le prochain envoi ne contiendra plus ses surlignages et ne doit pas les effacer.
+   */
+  detach(userId: number, deviceId: string, bookIds: readonly number[]): void {
+    if (bookIds.length === 0) return;
+    this.db
+      .prepare(
+        `UPDATE annotation_sources SET state = NULL
+          WHERE user_id = @userId AND device_id = @deviceId AND state IS NOT NULL
+            AND partial_md5 IN (SELECT partial_md5 FROM ${FINGERPRINTS} WHERE id IN (SELECT value FROM json_each(@books)))`,
+      )
+      .run({ userId, deviceId, books: JSON.stringify(bookIds) });
+  }
+
+  /** Passages et notes de chaque livre du compte, une citation commune à deux liseuses comptée deux fois. */
+  countByBook(userId: number): Map<number, number> {
+    const rows = this.db
+      .prepare<{ userId: number }, { id: number; total: number }>(
+        `WITH fingerprints AS MATERIALIZED ${FINGERPRINTS}
+         SELECT f.id, COUNT(*) AS total FROM annotation_sources s JOIN fingerprints f ON f.partial_md5 = s.partial_md5
+           JOIN annotations a ON a.source_id = s.id WHERE s.user_id = @userId GROUP BY f.id`,
+      )
+      .all({ userId });
+    return new Map(rows.map(({ id, total }) => [id, total]));
   }
 
   /** Enregistre l'envoi d'une liseuse et retourne les empreintes laissées de côté : aucun livre du compte, ou plusieurs. */

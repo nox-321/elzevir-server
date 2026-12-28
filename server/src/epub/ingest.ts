@@ -13,9 +13,10 @@ import type { AddedBook, NewBook } from '../repos/books.js';
 import { rewriteArchive } from './archive.js';
 import { extractCover, type ExtractedCover } from './cover.js';
 import { md5File, partialMd5File } from './hash.js';
+import { findInComment } from './identity.js';
 import { planNormalization } from './normalize.js';
 import { OpfError, parseOpf, rewriteOpf } from './opf.js';
-import type { EpubContext, NormalizedBook } from './types.js';
+import type { EpubContext, NormalizedBook, OpfEdits } from './types.js';
 import { EpubFormatError, ZipArchive, readEpubPackage } from './unzip.js';
 
 export interface IngestInput {
@@ -39,19 +40,28 @@ interface Prepared {
   /** Fichier à ranger dans `books/`. */
   file: string;
   readingDirection: ReadingDirection | null;
+  /** Identifiant Elzevir déjà présent dans le fichier reçu. */
+  foundUuid: string | null;
+  /** EPUB : identifiant écrit dans le fichier, et empreinte qu'il aurait sans lui. */
+  identity?: { uuid: string; unmarkedMd5: string };
 }
 
-/** Étapes 2 à 8 : vérification, lecture OPF, normalisation, réécriture de l'OPF puis de l'archive. */
+/** Étapes 2 à 8 : vérification, lecture OPF, normalisation, réécriture de l'OPF, où s'ajoute l'identifiant Elzevir, puis de l'archive. */
 async function prepareRewrite(uploadPath: string, destination: string, originalName: string): Promise<Prepared> {
   const archive = await ZipArchive.open(uploadPath);
   try {
     const pkg = await readEpubPackage(archive);
     const metadata = parseOpf(pkg.opfXml);
     const plan = planNormalization(metadata, fallbackTitle(originalName));
-    const rewrittenOpf = rewriteOpf(pkg.opfXml, plan.edits);
     const cover = await extractCover(archive, pkg.opfPath, metadata.coverHref);
-    await rewriteArchive(archive, destination, new Map([[pkg.opfPath, Buffer.from(rewrittenOpf, 'utf8')]]));
-    return { book: plan.book, cover, file: destination, readingDirection: null };
+    const rewrite = (edits: OpfEdits): Promise<void> =>
+      rewriteArchive(archive, destination, new Map([[pkg.opfPath, Buffer.from(rewriteOpf(pkg.opfXml, edits), 'utf8')]]));
+    // D'abord sans l'identifiant : c'est ainsi qu'est connu un livre importé, ou supprimé, avant qu'il existe.
+    await rewrite(plan.edits);
+    const unmarkedMd5 = await md5File(destination);
+    const uuid = randomUUID();
+    await rewrite({ ...plan.edits, elzevirId: uuid });
+    return { book: plan.book, cover, file: destination, readingDirection: null, foundUuid: metadata.elzevirId ?? null, identity: { uuid, unmarkedMd5 } };
   } finally {
     archive.close();
   }
@@ -66,7 +76,8 @@ async function prepareCbz(uploadPath: string, originalName: string): Promise<Pre
   } finally {
     await handle.close();
   }
-  return { ...readComicMetadata(comicInfo, originalName), cover, file: uploadPath };
+  const foundUuid = comicInfo && findInComment(comicInfo.toString('latin1'));
+  return { ...readComicMetadata(comicInfo, originalName), cover, file: uploadPath, foundUuid };
 }
 
 /** Format du fichier reçu, d'après son contenu ; refuse celui qui dépasse la taille de son format. */
@@ -95,7 +106,7 @@ async function ingest(ctx: EpubContext, input: IngestInput, findFormat: (input: 
     if (known) return known;
 
     const format = await findFormat(input);
-    const { book, cover, file, readingDirection } =
+    const { book, cover, file, readingDirection, foundUuid, identity } =
       format === 'cbz'
         ? await prepareCbz(input.uploadPath, input.originalName)
         : await prepareRewrite(input.uploadPath, rewritten, input.originalName);
@@ -132,6 +143,8 @@ async function ingest(ctx: EpubContext, input: IngestInput, findFormat: (input: 
       partial_md5: current.partialMd5,
       file_size: size,
       received,
+      found_uuid: foundUuid,
+      ...(identity ? { uuid: identity.uuid, unmarked_md5: identity.unmarkedMd5 } : {}),
       cover: cover && {
         extension: cover.extension,
         commitFile: (coverName) => renameSync(coverTemp, path.join(ctx.coversDir, coverName)),

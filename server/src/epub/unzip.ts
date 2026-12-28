@@ -116,6 +116,11 @@ export class ZipArchive {
     return this.openStream(entry, true);
   }
 
+  /** Flux du contenu décompressé d'une entrée. */
+  openContent(entry: ZipEntry): Promise<Readable> {
+    return this.openStream(entry, false);
+  }
+
   /** Lit une entrée en mémoire, en refusant les contenus décompressés plus grands que `maxBytes`. */
   async read(name: string, maxBytes: number): Promise<Buffer> {
     const entry = this.find(name);

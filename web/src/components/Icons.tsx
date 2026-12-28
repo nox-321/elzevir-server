@@ -305,3 +305,11 @@ export function DownloadIcon({ size = 18, className }: IconProps) {
     </svg>
   );
 }
+
+export function StarIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.7-5 2.7 1.1-5.5L4 9.7 9.6 9 12 4Z" />
+    </svg>
+  );
+}

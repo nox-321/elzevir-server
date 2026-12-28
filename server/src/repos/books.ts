@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { BookFormat, ReadingDirection } from '../formats.js';
 import { HttpError } from '../lib/errors.js';
 import type { CoverExtension } from '../epub/cover.js';
+import { currentValues } from '../library/fields.js';
 import type { Author } from '../epub/types.js';
 import { CONCERNED, KNOWN_HASH, LIBRARY, NOW_MS, PRESENT, VISIBLE_ENTRY, type LibraryMode } from './library.js';
 import { flagNextVolume } from './next-volume.js';
@@ -72,6 +74,8 @@ export interface BookRow {
   trashed_at: string | null;
   added_at: string;
   updated_at: string;
+  /** Note de ce compte, de 1 à 5. */
+  rating: number | null;
   /** Détenu par ce compte, hors corbeille ; sinon il ne fait que le voir. */
   held: number;
   /** Partagé par ce compte. */
@@ -115,6 +119,12 @@ export interface NewBook extends BookFields {
   file_size: number;
   /** Fichier reçu, avant réécriture ; un CBZ est gardé tel quel. */
   received?: ReceivedFile;
+  /** Identifiant Elzevir écrit dans le fichier ; à défaut, le livre en reçoit un que son fichier ne porte pas encore. */
+  uuid?: string;
+  /** Identifiant Elzevir que portait le fichier reçu. */
+  found_uuid?: string | null;
+  /** Empreinte qu'aurait le fichier sans l'identifiant : celle des livres importés avant lui. */
+  unmarked_md5?: string;
   cover?: NewCover | null;
 }
 
@@ -134,6 +144,24 @@ export interface PurgedEntry {
   title: string;
   /** `null` si un autre compte détient encore le livre. */
   files: BookFiles | null;
+}
+
+/** Fichier d'un livre dans une nouvelle version. */
+export interface FileVersion {
+  hashMd5: string;
+  partialMd5?: string | null;
+  size: number;
+}
+
+/** Remplacement d'un EPUB en cours, ou interrompu (`epub_writes`). */
+export interface EpubWrite {
+  book_id: number;
+  file_path: string;
+  hash_md5: string;
+  partial_md5: string;
+  size: number;
+  /** En JSON ; `null` pour un marquage. */
+  fields: string | null;
 }
 
 /** Hash courant sans hash partiel, à compléter depuis le fichier. */
@@ -179,6 +207,9 @@ export interface CachedMetadata {
   fresh: boolean;
 }
 
+export const BOOK_SORTS = ['added', 'rating'] as const;
+export type BookSort = (typeof BOOK_SORTS)[number];
+
 export interface ListFilters {
   status?: BookStatus;
   series?: string;
@@ -189,6 +220,10 @@ export interface ListFilters {
   share?: ShareFilter;
   device?: DeviceFilter;
   format?: BookFormat;
+  /** `none` : livres sans note. */
+  rating?: number | 'none';
+  /** Mieux notés d'abord ; à défaut, les derniers ajoutés. */
+  sort?: BookSort;
   page: number;
   perPage: number;
 }
@@ -326,7 +361,7 @@ export class BooksRepo {
         ? `FROM ${LIBRARY} b JOIN shelf_books sb ON sb.book_id = b.book_id JOIN shelves s ON s.id = sb.shelf_id`
         : `FROM ${LIBRARY} b`;
     const conditions = ['b.user_id = ?', 'b.deleted_at IS NULL'];
-    const params: Array<string | number> = [ownerId];
+    const params: Array<string | number | null> = [ownerId];
     if (filters.shelfId !== undefined) {
       conditions.push('sb.shelf_id = ?', 's.user_id = ?');
       params.push(filters.shelfId, ownerId);
@@ -351,15 +386,20 @@ export class BooksRepo {
       conditions.push('b.format = ?');
       params.push(filters.format);
     }
+    if (filters.rating !== undefined) {
+      conditions.push('b.rating IS ?');
+      params.push(filters.rating === 'none' ? null : filters.rating);
+    }
     const where = conditions.join(' AND ');
     // Catalogue : la synchronisation de KOReader s'arrête au dernier livre qu'elle a pris, tout nouvel envoi doit donc le précéder.
     const bySend = filters.forDevice !== undefined ? `${queuedAt(filters.forDevice, 'b.')} DESC, ` : '';
-    const orderBy = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : `${bySend}b.added_at DESC, b.id DESC`;
+    const byDefault = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : `${bySend}b.added_at DESC, b.id DESC`;
+    const orderBy = filters.sort === 'rating' ? `b.rating DESC NULLS LAST, ${byDefault}` : byDefault;
     const totalRow = this.db
-      .prepare<Array<string | number>, { total: number }>(`SELECT COUNT(*) AS total ${fromClause} WHERE ${where}`)
+      .prepare<Array<string | number | null>, { total: number }>(`SELECT COUNT(*) AS total ${fromClause} WHERE ${where}`)
       .get(...params);
     const rows = this.db
-      .prepare<Array<string | number>, BookRow>(
+      .prepare<Array<string | number | null>, BookRow>(
         `SELECT b.* ${fromClause} WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       )
       .all(...params, filters.perPage, (filters.page - 1) * filters.perPage);
@@ -654,6 +694,14 @@ export class BooksRepo {
     force: boolean,
   ): Arrival | undefined {
     const list = JSON.stringify(hashes);
+    // Fichier d'un doublon fusionné : le livre gardé est celui du compte, l'envoyer de nouveau ne défait pas la fusion.
+    const merged = this.db
+      .prepare<[number, string], { id: number }>(
+        `SELECT b.id FROM uploaded_files f JOIN ${LIBRARY} b ON b.book_id = f.book_id AND b.user_id = f.user_id AND b.deleted_at IS NULL
+          WHERE f.user_id = ? AND f.edition IS NOT NULL AND f.hash_md5 IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      )
+      .get(ownerId, list);
+    if (merged) return { refused: 'present', id: merged.id };
     // `entry_id` : livre vu ou à la corbeille. Un détenteur peut ne plus le voir (mode commun, supprimé par un autre).
     const [book] = this.db
       .prepare<
@@ -694,10 +742,18 @@ export class BooksRepo {
     return { id };
   }
 
-  /** Le compte a envoyé ce fichier : la copie restée sur sa liseuse sera reconnue. */
+  /**
+   * Le compte a envoyé ce fichier : la copie restée sur sa liseuse sera reconnue. Celui d'un doublon fusionné reste au livre gardé
+   * tant que l'autre n'est pas revenu.
+   */
   private markUploaded(ownerId: number, bookId: number, file: ReceivedFile): void {
     this.db
-      .prepare('INSERT OR REPLACE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id) VALUES (?, ?, ?, ?)')
+      .prepare(
+        `INSERT INTO uploaded_files (user_id, hash_md5, partial_md5, book_id) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, hash_md5) DO UPDATE
+           SET partial_md5 = excluded.partial_md5, book_id = excluded.book_id, edition = NULL, same_text = 1
+         WHERE edition IS NULL OR edition != (SELECT uuid FROM books WHERE id = excluded.book_id)`,
+      )
       .run(ownerId, file.hashMd5, file.partialMd5, bookId);
   }
 
@@ -709,7 +765,7 @@ export class BooksRepo {
   createWithHash(ownerId: number, book: NewBook, fromDevice = false, force = false): AddedBook {
     const run = this.db.transaction((): Arrival => {
       const received = book.received ?? null;
-      const hashes = [...(received ? [received.hashMd5] : []), book.file_hash_md5];
+      const hashes = [...(received ? [received.hashMd5] : []), ...(book.unmarked_md5 ? [book.unmarked_md5] : []), book.file_hash_md5];
       const known = this.join(ownerId, received, hashes, fromDevice, force);
       if (known) {
         // Livre importé avant que l'empreinte d'origine soit gardée : on l'apprend maintenant.
@@ -727,8 +783,8 @@ export class BooksRepo {
         .prepare(
           `INSERT INTO books (title, sort_title, authors_json, series, series_index, language, isbn, publisher,
                               published_date, description, file_path, file_hash_md5, file_size, original_md5, format,
-                              reading_direction)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              reading_direction, uuid, uuid_in_file, found_uuid)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           book.title,
@@ -747,6 +803,9 @@ export class BooksRepo {
           received?.hashMd5 ?? null,
           book.format ?? 'epub',
           book.reading_direction ?? null,
+          book.uuid ?? randomUUID(),
+          book.uuid ? 1 : 0,
+          book.found_uuid ?? null,
         );
       const bookId = Number(result.lastInsertRowid);
       this.insertCurrentHash(bookId, book.file_hash_md5, book.partial_md5);
@@ -773,24 +832,46 @@ export class BooksRepo {
     ownerId: number,
     id: number,
     fields: BookFields,
-    file: { hashMd5: string; partialMd5?: string | null; size: number },
+    file: FileVersion,
     commitFile: () => void,
-    cbz?: CbzOutcome,
+    { cbz, marked = false }: { cbz?: CbzOutcome; marked?: boolean } = {},
   ): BookRecord {
     const run = this.db.transaction((): void => {
-      const { book_id: bookId } = this.requireEditable(ownerId, id);
-      const clash = this.db.prepare<[string], { book_id: number }>('SELECT book_id FROM document_hashes WHERE hash_md5 = ?').get(file.hashMd5);
-      if (clash && clash.book_id !== bookId) throw new HttpError(409, 'book.hashConflict');
-      if (clash) this.forgetHash(bookId, file.hashMd5);
-      this.writeFields(bookId, fields);
-      this.db.prepare('UPDATE books SET file_hash_md5 = ?, file_size = ? WHERE id = ?').run(file.hashMd5, file.size, bookId);
-      this.db.prepare('UPDATE document_hashes SET is_current = 0 WHERE book_id = ?').run(bookId);
-      this.insertCurrentHash(bookId, file.hashMd5, file.partialMd5);
-      if (cbz) this.writeCbzOutcome(bookId, cbz);
+      this.replaceFile(this.requireEditable(ownerId, id).book_id, file, { fields, marked, ...(cbz ? { cbz } : {}) });
       commitFile();
     });
     run();
     return this.requireBook(ownerId, id);
+  }
+
+  /** Marquage : le fichier porte désormais l'identifiant du livre, sa fiche ne change pas. `404` si le livre n'existe plus. */
+  markFile(bookId: number, file: FileVersion, commitFile: () => void, cbz?: CbzOutcome): void {
+    const run = this.db.transaction((): void => {
+      if (!this.db.prepare('SELECT 1 FROM books WHERE id = ?').get(bookId)) throw new HttpError(404, 'book.notFound');
+      this.replaceFile(bookId, file, { fields: null, marked: true, ...(cbz ? { cbz } : {}) });
+      commitFile();
+    });
+    run();
+  }
+
+  /**
+   * Enregistre une nouvelle version du fichier, dans une transaction. `fields` : fiche corrigée ; `null` si seul l'identifiant a
+   * été ajouté. `marked` : le fichier porte l'identifiant.
+   */
+  private replaceFile(bookId: number, file: FileVersion, { fields, marked, cbz }: { fields: BookFields | null; marked: boolean; cbz?: CbzOutcome }): void {
+    const clash = this.db.prepare<[string], { book_id: number }>('SELECT book_id FROM document_hashes WHERE hash_md5 = ?').get(file.hashMd5);
+    if (clash && clash.book_id !== bookId) throw new HttpError(409, 'book.hashConflict');
+    if (clash) this.forgetHash(bookId, file.hashMd5);
+    if (fields) this.writeFields(bookId, fields);
+    this.db
+      .prepare('UPDATE books SET file_hash_md5 = ?, file_size = ?, uuid_in_file = ? WHERE id = ?')
+      .run(file.hashMd5, file.size, marked ? 1 : 0, bookId);
+    // Après une correction, toutes les versions précédentes sont périmées ; après un marquage, aucune ne l'est de plus.
+    this.db
+      .prepare('UPDATE document_hashes SET only_marked_since = ? AND (is_current OR only_marked_since), is_current = 0 WHERE book_id = ?')
+      .run(fields ? 0 : 1, bookId);
+    this.insertCurrentHash(bookId, file.hashMd5, file.partialMd5);
+    if (cbz) this.writeCbzOutcome(bookId, cbz);
   }
 
   /**
@@ -928,24 +1009,86 @@ export class BooksRepo {
 
   /**
    * À appeler avant de toucher au fichier : garde de quoi annuler l'écriture. Au retour, la ligne est sur le disque, même en
-   * cas de coupure de courant ; en mode WAL, SQLite ne le garantit que si on le lui demande. `404` si le livre n'existe plus.
+   * cas de coupure de courant. `404` si le livre n'existe plus.
    */
   beginCbzWrite(bookId: number, { start, ending }: CbzWrite): void {
-    const previous = this.db.pragma('synchronous', { simple: true }) as number;
-    this.db.pragma('synchronous = FULL');
-    try {
+    this.durably(() => {
       const { changes } = this.db
         .prepare('INSERT INTO cbz_writes (book_id, start, ending) SELECT id, ?, ? FROM books WHERE id = ?')
         .run(start, ending, bookId);
       if (changes === 0) throw new HttpError(404, 'book.notFound');
-    } finally {
-      this.db.pragma(`synchronous = ${previous}`);
-    }
+    });
   }
 
   /** Écriture terminée (dans la transaction qui enregistre la nouvelle empreinte) ou annulée. */
   endCbzWrite(bookId: number): void {
     this.db.prepare('DELETE FROM cbz_writes WHERE book_id = ?').run(bookId);
+  }
+
+  /** Identifiant Elzevir du livre. */
+  uuidOf(bookId: number): string {
+    const row = this.db.prepare<[number], { uuid: string }>('SELECT uuid FROM books WHERE id = ?').get(bookId);
+    if (!row) throw new HttpError(404, 'book.notFound');
+    return row.uuid;
+  }
+
+  /**
+   * Livre visible de ce compte dont ce fichier portait l'identifiant à l'import : sans doute le même. Rien n'est dit d'un livre
+   * que le compte ne voit pas.
+   */
+  findProbableDuplicate(ownerId: number, id: number): { id: number; title: string } | null {
+    return (
+      this.db
+        .prepare<[number, number, number], { id: number; title: string }>(
+          `SELECT o.id, o.title FROM ${LIBRARY} b JOIN books f ON f.id = b.book_id JOIN books k ON k.uuid = f.found_uuid AND k.id != f.id
+             JOIN ${LIBRARY} o ON o.book_id = k.id AND o.user_id = ? AND o.deleted_at IS NULL
+            WHERE b.id = ? AND b.user_id = ?`,
+        )
+        .get(ownerId, id, ownerId) ?? null
+    );
+  }
+
+  /** À appeler avant de remplacer un EPUB : note ce qui va arriver. Au retour, la ligne est sur le disque. `404` si le livre n'existe plus. */
+  beginEpubWrite(bookId: number, { hashMd5, partialMd5, size }: FileVersion, fields: BookFields | null): void {
+    this.durably(() => {
+      const { changes } = this.db
+        .prepare('INSERT OR REPLACE INTO epub_writes (book_id, hash_md5, partial_md5, size, fields) SELECT id, ?, ?, ?, ? FROM books WHERE id = ?')
+        .run(hashMd5, partialMd5, size, fields && JSON.stringify(fields), bookId);
+      if (changes === 0) throw new HttpError(404, 'book.notFound');
+    });
+  }
+
+  /** Remplacement terminé, dans la transaction qui l'enregistre, ou annulé. */
+  endEpubWrite(bookId: number): void {
+    this.db.prepare('DELETE FROM epub_writes WHERE book_id = ?').run(bookId);
+  }
+
+  listEpubWrites(bookId: number | null = null): EpubWrite[] {
+    return this.db
+      .prepare<{ bookId: number | null }, EpubWrite>(
+        'SELECT w.*, b.file_path FROM epub_writes w JOIN books b ON b.id = w.book_id WHERE @bookId IS NULL OR w.book_id = @bookId ORDER BY w.book_id',
+      )
+      .all({ bookId });
+  }
+
+  /** Le nouveau fichier d'un remplacement interrompu est en place : la base le rejoint. */
+  finishEpubWrite({ book_id: bookId, hash_md5: hashMd5, partial_md5: partialMd5, size, fields }: EpubWrite): void {
+    const run = this.db.transaction((): void => {
+      this.replaceFile(bookId, { hashMd5, partialMd5, size }, { fields: fields === null ? null : (JSON.parse(fields) as BookFields), marked: true });
+      this.endEpubWrite(bookId);
+    });
+    run();
+  }
+
+  /** Au retour, ce que `write` a écrit résiste à une coupure de courant ; en mode WAL, SQLite ne le garantit que si on le lui demande. */
+  private durably(write: () => void): void {
+    const previous = this.db.pragma('synchronous', { simple: true }) as number;
+    this.db.pragma('synchronous = FULL');
+    try {
+      write();
+    } finally {
+      this.db.pragma(`synchronous = ${previous}`);
+    }
   }
 
   private writeFields(bookId: number, fields: BookFields): void {
@@ -968,6 +1111,9 @@ export class BooksRepo {
         fields.description,
         bookId,
       );
+    // Une proposition de la liseuse qui dit désormais la même chose que la fiche n'a plus d'objet.
+    const settle = this.db.prepare('UPDATE metadata_proposals SET pending = 0 WHERE book_id = ? AND field = ? AND value = ?');
+    for (const [field, value] of Object.entries(currentValues(fields))) settle.run(bookId, field, value);
   }
 
   setCover(ownerId: number, id: number, coverPath: string | null): void {
@@ -1063,18 +1209,18 @@ export class BooksRepo {
 
   /**
    * La liseuse confirme avoir reçu ces fichiers (empreintes partielles, en minuscules) : même effet que `markSent` pour les
-   * livres qu'elle attend. Seule la version courante compte : un livre corrigé entre-temps reste à envoyer. Les
-   * versions d'un CBZ ont souvent la même empreinte partielle ; ce compte doit alors avoir téléchargé la version courante.
+   * livres qu'elle attend. Seule la version courante compte, ou celle que seul le marquage a remplacée : un livre corrigé
+   * entre-temps reste à envoyer. Les versions d'un CBZ ont souvent la même empreinte partielle ; ce compte doit alors avoir téléchargé la version courante.
    */
   markDelivered(ownerId: number, partialHashes: Iterable<string>, view: DeviceView = null): void {
     const run = this.db.transaction((): void => {
       const books = this.db
         .prepare<{ ownerId: number; hashes: string }, { id: number }>(
-          `SELECT DISTINCT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND h.hash_md5 = b.file_hash_md5
+          `SELECT DISTINCT b.id FROM ${LIBRARY} b JOIN document_hashes h ON h.book_id = b.book_id AND (h.is_current OR h.only_marked_since)
             WHERE b.user_id = @ownerId AND b.deleted_at IS NULL AND ${offeredTo(view, 'b.')}
               AND h.partial_md5 IN (SELECT value FROM json_each(@hashes))
               AND (NOT EXISTS (SELECT 1 FROM document_hashes o
-                                WHERE o.book_id = h.book_id AND o.partial_md5 = h.partial_md5 AND o.hash_md5 != h.hash_md5)
+                                WHERE o.book_id = h.book_id AND o.partial_md5 = h.partial_md5 AND NOT (o.is_current OR o.only_marked_since))
                    OR EXISTS (SELECT 1 FROM received_files r WHERE r.user_id = b.user_id AND r.hash_md5 = h.hash_md5))`,
         )
         .all({ ownerId, hashes: JSON.stringify([...partialHashes]) });

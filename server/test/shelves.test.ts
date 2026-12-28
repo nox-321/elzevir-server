@@ -204,7 +204,7 @@ describe('Étagères, séries et filtres', () => {
 
       // Zéta est en corbeille → exclue de GET /api/series
       const series = (await client.request('GET', '/api/series')).body as SeriesJson[];
-      expect(series).toEqual([{ series: 'Alpha', count: 2 }]);
+      expect(series).toEqual([{ series: 'Alpha', count: 2, missing: [], ignored: false }]);
 
       // Non-régression ?status=reading et ?q=
       const reading = (await client.request('GET', '/api/books?status=reading')).body as ListJson;

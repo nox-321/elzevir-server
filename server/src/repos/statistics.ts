@@ -1,6 +1,7 @@
 import type { Db } from '../db.js';
 import { msg } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
+import type { Author } from '../epub/types.js';
 import { FINGERPRINTS } from './annotations.js';
 import { LIBRARY } from './library.js';
 import type { ProgressRepo } from './progress.js';
@@ -32,8 +33,24 @@ export interface BookTime {
   pages: number;
 }
 
+export interface AuthorTime {
+  name: string;
+  /** Livres terminés dans l'année. */
+  finished: number;
+  seconds: number;
+}
+
+export interface MonthTime {
+  /** De 1 à 12. */
+  month: number;
+  /** Livres terminés dans le mois. */
+  finished: number;
+  seconds: number;
+  pages: number;
+}
+
 export interface Statistics {
-  /** Années où il s'est passé quelque chose, la plus récente d'abord. */
+  /** Années où il s'est passé quelque chose, et l'année en cours, la plus récente d'abord. */
   years: number[];
   year: number;
   /** Temps lu depuis le début, toutes années réunies. */
@@ -43,6 +60,12 @@ export interface Statistics {
   books: BookTime[];
   /** Livres terminés dans l'année, le plus récent d'abord. */
   finished: Array<{ id: number; title: string; day: string }>;
+  /** Objectif de l'année, en livres terminés. */
+  goal: number | null;
+  /** Auteurs lus dans l'année : le plus de livres terminés d'abord, puis le plus lu. Un livre compte pour chacun de ses auteurs. */
+  authors: AuthorTime[];
+  /** Les douze mois. */
+  months: MonthTime[];
 }
 
 const DAY_MS = 86_400_000;
@@ -58,6 +81,7 @@ function localDay(epochSeconds: number): string {
  *
  * Un livre lu le même jour sur deux liseuses compte pour la plus longue des deux durées, pas pour leur somme : KOReader sait
  * recopier ses statistiques d'une liseuse à l'autre, et une liseuse réinitialisée puis restaurée se présente comme une neuve.
+ * Les copies d'un doublon fusionné sont d'autres fichiers : leurs durées s'ajoutent.
  */
 export class StatisticsRepo {
   constructor(
@@ -118,8 +142,11 @@ export class StatisticsRepo {
     for (const { id, day } of rows) if (id !== null) lastDays.set(id, [...(lastDays.get(id) ?? []), day]);
     const finished = this.finished(userId, lastDays);
 
-    const years = [...new Set([...rows, ...finished].map(({ day }) => Number(day.slice(0, 4))))].sort((a, b) => b - a);
-    const year = requested ?? years[0] ?? new Date().getFullYear();
+    const now = new Date().getFullYear();
+    const goals = this.goals(userId);
+    const active = [...new Set([...[...rows, ...finished].map(({ day }) => Number(day.slice(0, 4))), ...goals.keys()])].sort((a, b) => b - a);
+    const years = [...new Set([...active, now])].sort((a, b) => b - a);
+    const year = requested ?? active[0] ?? now;
     const inYear = ({ day }: { day: string }) => Number(day.slice(0, 4)) === year;
 
     const days = new Map<string, ReadingDay>();
@@ -141,7 +168,58 @@ export class StatisticsRepo {
       days: [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
       books: [...books.values()].sort((a, b) => b.seconds - a.seconds),
       finished: finished.filter(inYear),
+      goal: goals.get(year) ?? null,
+      authors: this.authors(userId, [...books.values()], finished.filter(inYear)),
+      months: Array.from({ length: 12 }, (_, index) => {
+        const inMonth = ({ day }: { day: string }) => Number(day.slice(5, 7)) === index + 1;
+        const read = [...days.values()].filter(inMonth);
+        return {
+          month: index + 1,
+          finished: finished.filter((book) => inYear(book) && inMonth(book)).length,
+          seconds: read.reduce((sum, { seconds }) => sum + seconds, 0),
+          pages: read.reduce((sum, { pages }) => sum + pages, 0),
+        };
+      }),
     };
+  }
+
+  /** Temps lu de chaque livre visible, toutes années réunies. */
+  secondsByBook(userId: number): Map<number, number> {
+    const map = new Map<number, number>();
+    for (const { id, seconds } of this.readings(userId)) if (id !== null) map.set(id, (map.get(id) ?? 0) + seconds);
+    return map;
+  }
+
+  /** Objectif d'une année, en livres ; `null` : plus d'objectif. */
+  setGoal(userId: number, year: number, books: number | null): void {
+    if (books === null) this.db.prepare('DELETE FROM reading_goals WHERE user_id = ? AND year = ?').run(userId, year);
+    else this.db.prepare('INSERT OR REPLACE INTO reading_goals (user_id, year, books) VALUES (?, ?, ?)').run(userId, year, books);
+  }
+
+  private goals(userId: number): Map<number, number> {
+    const rows = this.db.prepare<[number], { year: number; books: number }>('SELECT year, books FROM reading_goals WHERE user_id = ?').all(userId);
+    return new Map(rows.map(({ year, books }) => [year, books]));
+  }
+
+  private authors(userId: number, read: readonly BookTime[], finished: ReadonlyArray<{ id: number }>): AuthorTime[] {
+    const names = new Map(
+      this.db
+        .prepare<[number], { id: number; authors_json: string }>(`SELECT id, authors_json FROM ${LIBRARY} WHERE user_id = ? AND deleted_at IS NULL`)
+        .all(userId)
+        .map(({ id, authors_json: json }) => [id, [...new Set((JSON.parse(json) as Author[]).map(({ name }) => name))]]),
+    );
+    const authors = new Map<string, AuthorTime>();
+    const add = (id: number | null, count: number, seconds: number): void => {
+      for (const name of (id !== null && names.get(id)) || []) {
+        const author = authors.get(name) ?? { name, finished: 0, seconds: 0 };
+        author.finished += count;
+        author.seconds += seconds;
+        authors.set(name, author);
+      }
+    };
+    for (const { id, seconds } of read) add(id, 0, seconds);
+    for (const { id } of finished) add(id, 1, 0);
+    return [...authors.values()].sort((a, b) => b.finished - a.finished || b.seconds - a.seconds || a.name.localeCompare(b.name));
   }
 
   /** Lecture de chaque livre, jour par jour, versions du livre et liseuses réunies. */
@@ -150,14 +228,16 @@ export class StatisticsRepo {
       .prepare<{ userId: number }, ReadingDay & { id: number | null; title: string | null }>(
         `WITH fingerprints AS MATERIALIZED ${FINGERPRINTS},
               per_device AS (
-                SELECT f.id, CASE WHEN f.id IS NULL THEN s.partial_md5 END AS unknown, s.device_id, d.day,
+                SELECT f.id, f.edition, CASE WHEN f.id IS NULL THEN s.partial_md5 END AS unknown, s.device_id, d.day,
                        SUM(d.seconds) AS seconds, SUM(d.pages) AS pages
                   FROM reading_sources s JOIN reading_days d ON d.source_id = s.id
                   LEFT JOIN fingerprints f ON f.partial_md5 = s.partial_md5
                  WHERE s.user_id = @userId
-                 GROUP BY f.id, unknown, s.device_id, d.day),
+                 GROUP BY f.id, f.edition, unknown, s.device_id, d.day),
+              per_copy AS (
+                SELECT id, unknown, day, MAX(seconds) AS seconds, MAX(pages) AS pages FROM per_device GROUP BY id, edition, unknown, day),
               per_day AS (
-                SELECT id, unknown, day, MAX(seconds) AS seconds, MAX(pages) AS pages FROM per_device GROUP BY id, unknown, day)
+                SELECT id, unknown, day, SUM(seconds) AS seconds, SUM(pages) AS pages FROM per_copy GROUP BY id, unknown, day)
          SELECT p.id, b.title, p.day, p.seconds, p.pages
            FROM per_day p LEFT JOIN ${LIBRARY} b ON b.id = p.id AND b.user_id = @userId
           ORDER BY p.day`,

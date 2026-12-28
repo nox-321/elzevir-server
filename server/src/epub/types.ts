@@ -27,6 +27,8 @@ export interface OpfMetadata {
   series: OpfSeries | null;
   /** Valeur brute du `href` de la couverture dans le manifeste (relative à l'OPF). */
   coverHref: string | null;
+  /** Identifiant Elzevir (UUID) que le fichier porte déjà. */
+  elzevirId?: string | null;
 }
 
 /**
@@ -42,6 +44,8 @@ export interface OpfEdits {
   publishedDate?: string | null;
   description?: string | null;
   series?: OpfSeries | null;
+  /** Identifiant Elzevir (UUID), ajouté aux identifiants du livre. */
+  elzevirId?: string;
 }
 
 /** Métadonnées normalisées prêtes à être enregistrées en base. */

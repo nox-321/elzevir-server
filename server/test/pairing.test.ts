@@ -104,9 +104,9 @@ describe('Association d’une liseuse par code', () => {
     expect(await status('/users/auth', kosync(md5String(token)))).toBe(200);
     expect(await status('/users/auth', kosync(md5String(token).toUpperCase()))).toBe(200);
     const info = await fetch(`${context.baseUrl}/device/info`, { headers: { ...HTTPS, ...basic(token) } });
-    expect(await info.json()).toEqual({ version: '1.5.2' });
+    expect(await info.json()).toEqual({ version: '1.6.0' });
     expect(await listed()).toEqual([
-      { id: expect.any(Number), name: 'Salon', model: 'InkPad 4', created_at: expect.any(Number), last_used_at: expect.any(Number) },
+      { id: expect.any(Number), device_id: expect.stringMatching(/^[0-9a-f]{32}$/), name: 'Salon', model: 'InkPad 4', created_at: expect.any(Number), last_used_at: expect.any(Number) },
     ]);
     // Le mot de passe et la clé de synchronisation servent toujours.
     expect(await status('/device/info', basic(MEMBER_PASSWORD))).toBe(200);

@@ -78,6 +78,14 @@ export function toDevicePage({ page, pages }: ComicLocator, device: Pick<Progres
   return Math.max(1, Math.round((page / pages) * devicePages));
 }
 
+/** Tous les fichiers du livre `@bookId`, visible ou à la corbeille, y compris les versions que le compte n'a pas connues. */
+const PROGRESS_FILES = `
+  SELECT h.hash_md5, h.partial_md5, NULL AS edition, 1 AS same_text FROM document_hashes h JOIN ${LIBRARY} b ON b.book_id = h.book_id
+   WHERE b.id = @bookId AND b.user_id = @userId
+  UNION
+  SELECT f.hash_md5, f.partial_md5, f.edition, f.same_text FROM uploaded_files f
+    JOIN ${LIBRARY} b ON b.book_id = f.book_id AND b.user_id = f.user_id WHERE b.id = @bookId AND b.user_id = @userId`;
+
 const PROGRESS_COLUMNS = 'p.document, p.progress, p.percentage, p.device, p.device_id, p.updated_at';
 
 /**
@@ -225,12 +233,15 @@ export class ProgressRepo {
   /**
    * Progression à renvoyer pour un document : celle du livre correspondant si l'on en trouve un, sinon la ligne du
    * document lui-même. `document` vaut toujours celui demandé. Pour une bande dessinée, la position du lecteur web l'emporte
-   * si elle est la plus récente.
+   * si elle est la plus récente. Une position prise dans un doublon fusionné au contenu différent n'est pas donnée : ses repères
+   * mèneraient ailleurs dans ce fichier-ci.
    */
   resolve(userId: number, document: string): ProgressRecord | undefined {
     const bookId = this.findBookId(userId, document);
-    const row = bookId !== undefined ? this.findForBook(userId, bookId) : this.findDocument(userId, document);
-    const web = bookId !== undefined ? this.findWeb(userId, bookId) : undefined;
+    if (bookId === undefined) return this.findDocument(userId, document);
+    const merged = this.findOtherText(userId, document);
+    const row = this.findPosition(userId, bookId, merged);
+    const web = merged === null ? this.findWeb(userId, bookId) : undefined;
     if (web && 'page' in web.locator && (!row || row.updated_at <= web.updated_at)) {
       const { percentage, updated_at } = web;
       return { document, progress: String(toDevicePage(web.locator, row)), percentage, device: WEB_DEVICE, device_id: WEB_DEVICE_ID, updated_at };
@@ -274,6 +285,36 @@ export class ProgressRepo {
       }
     });
     run();
+  }
+
+  /** Doublon fusionné, au contenu différent de celui du livre, dont ce document est un fichier. */
+  private findOtherText(userId: number, document: string): string | null {
+    return (
+      this.db
+        .prepare<{ userId: number; document: string }, { edition: string | null }>(
+          `SELECT f.edition FROM uploaded_files f
+            WHERE f.user_id = @userId AND (f.partial_md5 = @document OR f.hash_md5 = @document) AND NOT f.same_text
+              AND NOT EXISTS (SELECT 1 FROM document_hashes h WHERE h.book_id = f.book_id AND (h.partial_md5 = @document OR h.hash_md5 = @document))
+            LIMIT 1`,
+        )
+        .get({ userId, document })?.edition ?? null
+    );
+  }
+
+  /** Dernière position prise dans un fichier de l'édition `merged` (`null` : le livre lui-même). */
+  private findPosition(userId: number, bookId: number, merged: string | null): ProgressRecord | undefined {
+    return this.db
+      .prepare<{ userId: number; bookId: number; merged: string | null }, ProgressRecord>(
+        `WITH files AS (SELECT hash_md5, partial_md5, CASE WHEN same_text THEN NULL ELSE edition END AS edition
+                          FROM (${PROGRESS_FILES})),
+              documents AS (SELECT hash_md5 AS document, edition FROM files
+                            UNION SELECT partial_md5, edition FROM files WHERE partial_md5 IS NOT NULL)
+         SELECT ${PROGRESS_COLUMNS} FROM kosync_progress p JOIN documents d ON d.document = p.document
+          WHERE p.user_id = @userId AND d.edition IS @merged
+          ORDER BY p.updated_at DESC, p.rowid DESC
+          LIMIT 1`,
+      )
+      .get({ userId, bookId, merged });
   }
 
   private findDocument(userId: number, document: string): ProgressRecord | undefined {

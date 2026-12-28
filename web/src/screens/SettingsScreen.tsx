@@ -12,6 +12,8 @@ import { ModulesPanel } from '../components/ModulesPanel';
 import type { Notify } from '../components/Notice';
 import { PairingPanel } from '../components/PairingPanel';
 import { PasswordForm } from '../components/PasswordForm';
+import { CountLink } from '../components/CountLink';
+import { LibraryMarkingPanel } from '../components/LibraryMarkingPanel';
 import { ServerBackupPanel } from '../components/ServerBackupPanel';
 import { SettingsRow } from '../components/SettingsRow';
 import { TokensPanel } from '../components/TokensPanel';
@@ -47,6 +49,8 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const t = useTranslate();
   const { username } = user;
+  /** Change quand une liseuse est renommée ou oubliée. */
+  const [devicesVersion, setDevicesVersion] = useState(0);
   return (
     <div className="settings">
       <h1>{t('settings.title')}</h1>
@@ -59,7 +63,7 @@ export function SettingsScreen({
 
       <SettingsSection title={t('settings.device')}>
         <SettingsRow title={t('pairing.title')} hint={t('pairing.hint')} startOpen={showPairing}>
-          <PairingPanel onUnauthorized={onUnauthorized} />
+          <PairingPanel version={devicesVersion} onUnauthorized={onUnauthorized} />
         </SettingsRow>
 
         <SettingsRow title={t('settings.opds.title')} hint={t('settings.opds.hint')}>
@@ -106,7 +110,8 @@ export function SettingsScreen({
       </SettingsSection>
 
       <SettingsSection id="settings-devices" title={t('settings.devices')}>
-        <DevicesPanel notify={notify} onUnauthorized={onUnauthorized} />
+        <CountLink to="corrections" place="settings" onNavigate={onNavigate} />
+        <DevicesPanel notify={notify} onChanged={() => setDevicesVersion((version) => version + 1)} onUnauthorized={onUnauthorized} />
       </SettingsSection>
 
       <SettingsSection title={t('settings.sending')}>
@@ -128,6 +133,11 @@ export function SettingsScreen({
           </SettingsSection>
         </>
       )}
+
+      <SettingsSection title={t('settings.library')}>
+        <CountLink to="duplicates" place="settings" onNavigate={onNavigate} />
+        {user.role === 'admin' && <LibraryMarkingPanel onUnauthorized={onUnauthorized} />}
+      </SettingsSection>
 
       <SettingsSection title={t('settings.account')}>
         {/* Sur petit écran, la barre de navigation n'a pas la place de la corbeille. */}

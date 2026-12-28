@@ -5,18 +5,22 @@ import {
   api,
   formatError,
   type BookFormat,
+  type BookSort,
   type BookStatus,
   type DeviceFilter,
   type ListedBook,
+  type RatingFilter,
   type SeriesSummary,
   type ShareFilter,
   type ShelfSummary,
 } from '../api';
+import { CountLink } from '../components/CountLink';
 import { AddBooksPanel } from '../components/AddBooksPanel';
 import { BookCard, menuTriggerId, type ViewMode } from '../components/BookCard';
 import { DEVICE_PILLS, FilterPanel, Pill, STATUS_PILLS } from '../components/FilterPanel';
 import { BackIcon, CloseIcon, FilterIcon, PlusIcon, SearchIcon, SelectIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
+import { SeriesGaps } from '../components/SeriesGaps';
 import { SelectionBar } from '../components/SelectionBar';
 import { ViewToggle } from '../components/ViewToggle';
 import { focusById } from '../focus';
@@ -57,6 +61,7 @@ interface LibraryScreenProps {
   onOpenBook: (id: number) => void;
   onEditBook: (id: number) => void;
   onPairDevice: () => void;
+  onNavigate: (path: string) => void;
   notify: Notify;
   dismissNotice: () => void;
   onUnauthorized: () => void;
@@ -101,6 +106,7 @@ export function LibraryScreen({
   onOpenBook,
   onEditBook,
   onPairDevice,
+  onNavigate,
   notify,
   dismissNotice,
   onUnauthorized,
@@ -121,6 +127,8 @@ export function LibraryScreen({
   const [shareFilter, setShareFilter] = useState<ShareFilter | null>(null);
   const [deviceFilter, setDeviceFilter] = useState<DeviceFilter | null>(null);
   const [formatFilter, setFormatFilter] = useState<BookFormat | null>(null);
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter | null>(null);
+  const [sort, setSort] = useState<BookSort>('added');
   const [hasDevice, setHasDevice] = useState(true);
   const [sending, setSending] = useState<SendOptions>(NO_SEND_OPTIONS);
   const [seriesFilter, setSeriesFilter] = useState('');
@@ -174,6 +182,8 @@ export function LibraryScreen({
       ...(shareFilter ? { share: shareFilter } : {}),
       ...(deviceFilter ? { device: deviceFilter } : {}),
       ...(formatFilter ? { format: formatFilter } : {}),
+      ...(ratingFilter ? { rating: ratingFilter } : {}),
+      ...(sort === 'added' ? {} : { sort }),
     };
     try {
       const { items, total: count, has_device, send_devices, send_choice } = await api.listBooks({ ...filters, page, perPage: PER_PAGE });
@@ -194,7 +204,7 @@ export function LibraryScreen({
     } finally {
       if (loadId === lastLoadRef.current) setLoading(false);
     }
-  }, [page, statusFilter, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, onUnauthorized]);
+  }, [page, statusFilter, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, ratingFilter, sort, onUnauthorized]);
 
   // Après une action asynchrone, on recharge avec les filtres du moment, pas ceux du départ.
   const loadBooksRef = useRef(loadBooks);
@@ -312,6 +322,8 @@ export function LibraryScreen({
       setShareFilter(null);
       setDeviceFilter(null);
       setFormatFilter(null);
+      setRatingFilter(null);
+      setSort('added');
       setSeriesFilter('');
       onShelfChange(null);
     });
@@ -549,6 +561,16 @@ export function LibraryScreen({
     await reload();
   }
 
+  async function handleIgnoreGaps(series: string, ignored: boolean) {
+    try {
+      await api.ignoreSeriesGaps(series, ignored);
+      await loadFacets();
+      focusById('series-gaps-btn');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
   async function handleCreateShelfForSelection(name: string) {
     try {
       const shelf = await api.createShelf(name);
@@ -559,12 +581,14 @@ export function LibraryScreen({
     }
   }
 
+  const shownSeries = seriesList.find(({ series }) => series === seriesFilter);
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
   const hasFilters =
     statusFilter !== null ||
     shareFilter !== null ||
     deviceFilter !== null ||
     formatFilter !== null ||
+    ratingFilter !== null ||
     seriesFilter !== '' ||
     shelfId !== null ||
     activeQuery !== '';
@@ -574,6 +598,7 @@ export function LibraryScreen({
     shareFilter !== null,
     deviceFilter !== null,
     formatFilter !== null,
+    ratingFilter !== null,
     seriesFilter !== '',
     shelfId !== null,
   ].filter(Boolean).length;
@@ -583,6 +608,8 @@ export function LibraryScreen({
     shareFilter === null &&
     deviceFilter === null &&
     formatFilter === null &&
+    ratingFilter === null &&
+    sort === 'added' &&
     seriesFilter === '' &&
     activeQuery === '' &&
     total > 1 &&
@@ -718,6 +745,14 @@ export function LibraryScreen({
         </header>
       )}
 
+      {panel === null && !selecting && (
+        <>
+          <CountLink to="corrections" place="library" onNavigate={onNavigate} />
+          <CountLink to="duplicates" place="library" onNavigate={onNavigate} />
+          {shownSeries && <SeriesGaps series={shownSeries} onIgnore={(ignored) => void handleIgnoreGaps(shownSeries.series, ignored)} />}
+        </>
+      )}
+
       {panel === 'import' && (
         <AddBooksPanel items={uploads.items} onAddFiles={uploads.addFiles} onOpenBook={onOpenBook} />
       )}
@@ -738,6 +773,10 @@ export function LibraryScreen({
           shelfId={shelfId}
           shelves={shelves}
           onShelfChange={onShelfChange}
+          rating={ratingFilter}
+          onRatingChange={(rating) => changeFilter(() => setRatingFilter(rating))}
+          sort={sort}
+          onSortChange={(next) => changeFilter(() => setSort(next))}
           view={viewMode}
           onViewChange={changeView}
           resultCount={loading ? null : total}

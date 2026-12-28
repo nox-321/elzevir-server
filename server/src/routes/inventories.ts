@@ -5,6 +5,7 @@ import { HttpError } from '../lib/errors.js';
 import { parseWith } from '../lib/validate.js';
 import type { AnnotationsRepo } from '../repos/annotations.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
+import type { ProposalsRepo } from '../repos/proposals.js';
 import type { StatisticsRepo } from '../repos/statistics.js';
 import { userId } from './books.js';
 import { countUpload, currentUserId, createDeviceRouter, deviceFields, readIdentity, requireJson, type DeviceRouterDeps } from './device.js';
@@ -22,10 +23,11 @@ export interface InventoryRouterDeps extends DeviceRouterDeps {
   inventories: InventoriesRepo;
   annotations: AnnotationsRepo;
   statistics: StatisticsRepo;
+  proposals: ProposalsRepo;
 }
 
 /** Livres réellement présents sur une liseuse, sous `/device/inventory`. */
-export function createInventoryRouter({ inventories, annotations, statistics, ...deps }: InventoryRouterDeps): Router {
+export function createInventoryRouter({ inventories, annotations, statistics, proposals, ...deps }: InventoryRouterDeps): Router {
   return createDeviceRouter(deps, 'inventory.httpsRequired', (router) => {
     router.put(
       '/',
@@ -50,6 +52,7 @@ export function createInventoryRouter({ inventories, annotations, statistics, ..
           ...(identity && {
             annotations: annotations.states(owner, identity.device_id.toLowerCase()),
             statistics: statistics.states(owner, identity.device_id.toLowerCase()),
+            metadata: proposals.states(owner, identity.device_id.toLowerCase()),
           }),
         });
       },

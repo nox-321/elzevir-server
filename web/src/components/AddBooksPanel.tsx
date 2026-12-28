@@ -69,6 +69,7 @@ export function AddBooksPanel({ items, onAddFiles, onOpenBook }: AddBooksPanelPr
                   </span>
                 </div>
                 <ProgressBar fraction={uploadFraction(state)} />
+                {state.kind === 'done' && state.duplicate && <p className="upload-duplicate">{t('uploads.duplicate', { title: state.duplicate.title })}</p>}
                 {bookId !== null && (
                   <button
                     type="button"

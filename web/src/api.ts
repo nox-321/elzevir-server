@@ -72,6 +72,8 @@ export interface DeviceAccess {
   id: number;
   name: string;
   model: string;
+  /** Identité de la liseuse ; `null` : ancien plugin, ou liseuse oubliée. */
+  device_id: string | null;
   created_at: number;
   last_used_at: number | null;
 }
@@ -151,6 +153,10 @@ export interface ShelfSummary {
 export interface SeriesSummary {
   series: string;
   count: number;
+  /** Tomes manquants : suites de numéros, bornes comprises. */
+  missing: Array<[number, number]>;
+  /** Il en manque, mais tous sont ignorés. */
+  ignored: boolean;
 }
 
 export interface TrashBook {
@@ -199,6 +205,8 @@ export interface Book {
   can_share: boolean;
   can_delete: boolean;
   shelves: BookShelfRef[];
+  /** Note de 1 à 5, vue de ce compte seul. */
+  rating: number | null;
 }
 
 /** Passage surligné ou note, venus d'une liseuse. */
@@ -243,6 +251,20 @@ export interface BookTime {
   pages: number;
 }
 
+export interface AuthorTime {
+  name: string;
+  finished: number;
+  seconds: number;
+}
+
+export interface MonthReading {
+  /** De 1 à 12. */
+  month: number;
+  finished: number;
+  seconds: number;
+  pages: number;
+}
+
 export interface Statistics {
   years: number[];
   year: number;
@@ -251,6 +273,11 @@ export interface Statistics {
   days: ReadingDay[];
   books: BookTime[];
   finished: Array<{ id: number; title: string; day: string }>;
+  /** Livres à terminer dans l'année. */
+  goal: number | null;
+  /** Le plus de livres terminés d'abord, puis le plus lu. */
+  authors: AuthorTime[];
+  months: MonthReading[];
 }
 
 export interface BookHash {
@@ -313,6 +340,66 @@ export interface BookDetail extends ListedBook {
   /** Dernier choix d'envoi ; `null` : toutes. */
   send_choice: number[] | null;
   hashes: BookHash[];
+  probable_duplicate: ProbableDuplicate | null;
+  /** Avis, vu de ce compte seul. */
+  review: string | null;
+}
+
+export type DuplicateReason = 'identifier' | 'isbn' | 'title';
+
+/** Livre d'un groupe de doublons, avec de quoi choisir celui que l'on garde. */
+export interface DuplicateBook extends Book {
+  progress: BookProgress | null;
+  on_device: boolean;
+  highlights: number;
+  reading_seconds: number;
+  /** Faux : reçu d'un autre compte, ou partagé aussi par un autre. Il ne peut qu'être gardé. */
+  can_remove: boolean;
+}
+
+export interface DuplicateGroup {
+  reasons: DuplicateReason[];
+  books: DuplicateBook[];
+}
+
+/** Autre livre de la bibliothèque dont le fichier importé portait l'identifiant. */
+export interface ProbableDuplicate {
+  id: number;
+  title: string;
+}
+
+/** Modification faite sur une liseuse, à accepter ou à ignorer. */
+export interface MetadataProposal {
+  id: number;
+  field: 'title' | 'authors' | 'series' | 'series_index' | 'language' | 'description';
+  before: string | number | string[] | null;
+  after: string | number | string[];
+}
+
+/** Propositions d'une liseuse pour un livre. */
+export interface MetadataProposalGroup {
+  book: { id: number; title: string; can_edit: boolean };
+  /** `null` : liseuse oubliée depuis. */
+  device: string | null;
+  /** Epoch en secondes. */
+  received_at: number;
+  proposals: MetadataProposal[];
+}
+
+export type MarkingReason = 'damaged' | 'format' | 'archive' | 'comicInfo' | 'changed' | 'missing' | 'error';
+
+/** « Marquer la bibliothèque », tous comptes confondus. */
+export interface LibraryMarking {
+  /** `null` : jamais lancé. `interrupted` : arrêt du serveur ; `space` : disque plein. */
+  run: { state: 'running' | 'stopped' | 'interrupted' | 'space' | 'error' | 'done'; started_at: number; finished_at: number | null } | null;
+  /** En pause, le temps d'une sauvegarde du serveur. */
+  waiting: boolean;
+  total: number;
+  marked: number;
+  unmodifiable: number;
+  failed: number;
+  /** Livres laissés intacts, parmi ceux que l'on voit. */
+  issues: Array<{ id: number; title: string; reason: MarkingReason }>;
 }
 
 export interface BookListResponse {
@@ -332,6 +419,12 @@ export type ShareFilter = 'received' | 'given';
 /** Livres à envoyer (`pending`), présents sur une liseuse, ou sur aucune. */
 export type DeviceFilter = 'pending' | 'present' | 'absent';
 
+/** Note demandée, ou livres sans note. */
+export type RatingFilter = 1 | 2 | 3 | 4 | 5 | 'none';
+
+/** Ordre de la liste ; par défaut, le plus récemment ajouté d'abord. */
+export type BookSort = 'added' | 'rating';
+
 export interface BookListParams {
   page?: number;
   perPage?: number;
@@ -342,6 +435,8 @@ export interface BookListParams {
   share?: ShareFilter;
   device?: DeviceFilter;
   format?: BookFormat;
+  rating?: RatingFilter;
+  sort?: BookSort;
 }
 
 export interface BookPatch {
@@ -673,6 +768,20 @@ export const api = {
     return requestJson<DeviceAccess[]>('/api/device-tokens');
   },
 
+  /** Le nom choisi ici l'emporte sur celui que la liseuse envoie. */
+  renameDevice(deviceId: string, name: string): Promise<void> {
+    return requestJson<void>(`/api/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  /** Révoque son accès, retire ses envois en attente et son inventaire ; garde ses sauvegardes et les statistiques. */
+  forgetDevice(deviceId: string): Promise<void> {
+    return requestJson<void>(`/api/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+  },
+
   revokeDeviceAccess(id: number): Promise<void> {
     return requestJson<void>(`/api/device-tokens/${id}`, { method: 'DELETE' });
   },
@@ -733,6 +842,8 @@ export const api = {
     if (params.share) query.set('share', params.share);
     if (params.device) query.set('device', params.device);
     if (params.format) query.set('format', params.format);
+    if (params.rating) query.set('rating', String(params.rating));
+    if (params.sort) query.set('sort', params.sort);
     const suffix = query.toString();
     return requestJson<BookListResponse>(suffix ? `/api/books?${suffix}` : '/api/books');
   },
@@ -741,12 +852,55 @@ export const api = {
     return requestJson<SeriesSummary[]>('/api/series');
   },
 
+  /** Ignore les tomes qui manquent aujourd'hui, ou les annonce de nouveau. */
+  ignoreSeriesGaps(series: string, ignored: boolean): Promise<void> {
+    return requestJson<void>('/api/series/gaps', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ series, ignored }),
+    });
+  },
+
+  updateReview(id: number, change: { rating?: number | null; review?: string | null }): Promise<Pick<BookDetail, 'rating' | 'review'>> {
+    return requestJson<Pick<BookDetail, 'rating' | 'review'>>(`/api/books/${id}/review`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+  },
+
+  listDuplicates(): Promise<DuplicateGroup[]> {
+    return requestJson<DuplicateGroup[]>('/api/duplicates');
+  },
+
+  countDuplicates(): Promise<{ count: number }> {
+    return requestJson<{ count: number }>('/api/duplicates/count');
+  },
+
+  /** Réunit `remove` dans `keep`, et les met à la corbeille. */
+  mergeDuplicates(keep: number, remove: readonly number[]): Promise<Book> {
+    return requestJson<Book>('/api/duplicates/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keep, remove }),
+    });
+  },
+
+  /** Ces livres sont différents : ils ne seront plus rapprochés. */
+  dismissDuplicates(books: readonly number[]): Promise<void> {
+    return requestJson<void>('/api/duplicates/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ books }),
+    });
+  },
+
   getBook(id: number): Promise<BookDetail> {
     return requestJson<BookDetail>(`/api/books/${id}`);
   },
 
   /** `fetch` ne donne pas l'avancement d'un envoi, d'où `XMLHttpRequest`. `onProgress` reçoit une part de 0 à 1. */
-  uploadBook(file: File, onProgress: (fraction: number) => void): Promise<Book> {
+  uploadBook(file: File, onProgress: (fraction: number) => void): Promise<Book & Pick<BookDetail, 'probable_duplicate'>> {
     const form = new FormData();
     form.append('file', file);
     return new Promise((resolve, reject) => {
@@ -763,7 +917,7 @@ export const api = {
           return;
         }
         try {
-          resolve(JSON.parse(request.responseText) as Book);
+          resolve(JSON.parse(request.responseText) as Book & Pick<BookDetail, 'probable_duplicate'>);
         } catch {
           reject(new ApiError(request.status, t('error.unreadableResponse')));
         }
@@ -945,6 +1099,37 @@ export const api = {
     return requestJson<void>(`/api/backups/${id}${pinned ? '?pinned=true' : ''}`, { method: 'DELETE' });
   },
 
+  listMetadataProposals(): Promise<MetadataProposalGroup[]> {
+    return requestJson<MetadataProposalGroup[]>('/api/metadata-proposals');
+  },
+
+  countMetadataProposals(): Promise<{ count: number }> {
+    return requestJson<{ count: number }>('/api/metadata-proposals/count');
+  },
+
+  /** `ids` : propositions d'un même livre. */
+  answerMetadataProposals(action: 'accept' | 'ignore', ids: readonly number[]): Promise<void> {
+    return requestJson<void>(`/api/metadata-proposals/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+  },
+
+  getLibraryMarking(): Promise<LibraryMarking> {
+    return requestJson<LibraryMarking>('/api/library-marking');
+  },
+
+  /** Lance le marquage, ou le reprend. */
+  startLibraryMarking(): Promise<LibraryMarking> {
+    return requestJson<LibraryMarking>('/api/library-marking/start', { method: 'POST' });
+  },
+
+  /** Répond une fois le livre en cours terminé. */
+  stopLibraryMarking(): Promise<LibraryMarking> {
+    return requestJson<LibraryMarking>('/api/library-marking/stop', { method: 'POST' });
+  },
+
   getServerBackups(): Promise<ServerBackupOverview> {
     return requestJson<ServerBackupOverview>('/api/server-backups');
   },
@@ -994,6 +1179,15 @@ export const api = {
   /** À défaut d'année, la plus récente qui ait des lectures. */
   getStatistics(year?: number): Promise<Statistics> {
     return requestJson<Statistics>(year === undefined ? '/api/statistics' : `/api/statistics?year=${year}`);
+  },
+
+  /** `null` : plus d'objectif. */
+  setReadingGoal(year: number, books: number | null): Promise<void> {
+    return requestJson<void>('/api/statistics/goal', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ year, books }),
+    });
   },
 
   coverUrl(book: Pick<Book, 'id' | 'updated_at'>): string {

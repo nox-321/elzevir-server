@@ -1,5 +1,5 @@
 import type { Db } from '../db.js';
-import { AnnotationsRepo } from './annotations.js';
+import { AnnotationsRepo, FINGERPRINTS } from './annotations.js';
 import { identifyDevice, pruneDevices, type DeviceIdentity, type DeviceInfo } from './devices.js';
 import { recognizedFiles } from './library.js';
 import { listReturnable } from './removals.js';
@@ -64,10 +64,18 @@ export class InventoriesRepo {
         )
         .get(userId, device, receivedAt, identifiedId);
       if (!row) throw new Error('Inventaire introuvable après écriture.');
+      const before = this.mergedCopies(userId, row.id);
       this.db.prepare('DELETE FROM device_inventory_books WHERE inventory_id = ?').run(row.id);
       const insert = this.db.prepare('INSERT OR IGNORE INTO device_inventory_books (inventory_id, partial_md5) VALUES (?, ?)');
       for (const hash of partialHashes) insert.run(row.id, hash);
-      if (identity) new AnnotationsRepo(this.db).detachMissing(userId, identity.device_id.toLowerCase(), row.id);
+      if (identity) {
+        const annotations = new AnnotationsRepo(this.db);
+        const deviceId = identity.device_id.toLowerCase();
+        const after = this.mergedCopies(userId, row.id);
+        const reduced = [...before].filter(([id, copies]) => [...copies].some((edition) => !after.get(id)?.has(edition))).map(([id]) => id);
+        annotations.detach(userId, deviceId, reduced);
+        annotations.detachMissing(userId, deviceId, row.id);
+      }
       this.db
         .prepare(
           `DELETE FROM device_inventories WHERE id IN (
@@ -85,6 +93,22 @@ export class InventoriesRepo {
       };
     });
     return run.immediate();
+  }
+
+  /** Livres réunissant des doublons fusionnés : éditions dont cette liseuse a un fichier (`''` : celle du livre lui-même). */
+  private mergedCopies(userId: number, inventoryId: number): Map<number, Set<string>> {
+    const map = new Map<number, Set<string>>();
+    if (!this.db.prepare('SELECT 1 FROM uploaded_files WHERE user_id = ? AND edition IS NOT NULL LIMIT 1').get(userId)) return map;
+    const rows = this.db
+      .prepare<{ userId: number; inventoryId: number }, { id: number; edition: string }>(
+        `WITH fingerprints AS MATERIALIZED ${FINGERPRINTS}
+         SELECT DISTINCT f.id, COALESCE(f.edition, '') AS edition
+           FROM device_inventory_books i JOIN fingerprints f ON f.partial_md5 = i.partial_md5
+          WHERE i.inventory_id = @inventoryId AND f.id IN (SELECT id FROM fingerprints WHERE edition IS NOT NULL)`,
+      )
+      .all({ userId, inventoryId });
+    for (const { id, edition } of rows) map.set(id, (map.get(id) ?? new Set()).add(edition));
+    return map;
   }
 
   private identify(userId: number, inventoryId: number): Record<string, number> {

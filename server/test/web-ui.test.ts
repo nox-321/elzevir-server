@@ -31,6 +31,8 @@ describe('routes du front', () => {
     ['/', '?shelf=0', { kind: 'library', shelfId: null }],
     ['/shelves', '', { kind: 'shelves' }],
     ['/trash', '', { kind: 'trash' }],
+    ['/corrections', '', { kind: 'corrections' }],
+    ['/duplicates', '', { kind: 'duplicates' }],
     ['/settings', '', { kind: 'settings' }],
     ['/settings', '?open=pairing', { kind: 'settings', pairing: true }],
     ['/modules/book-provider', '', { kind: 'module', moduleId: 'book-provider' }],

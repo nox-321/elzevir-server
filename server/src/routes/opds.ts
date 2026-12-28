@@ -7,6 +7,7 @@ import { basicUsername, createBasicAuth } from '../auth/basic.js';
 import type { AttemptLimiter } from '../auth/bruteforce.js';
 import { comicHeaders, completesFile, openComic, requestedPart, type Part } from '../cbz/stream.js';
 import type { Config } from '../config.js';
+import { openEpub } from '../epub/stream.js';
 import { FORMATS } from '../formats.js';
 import type { LanguageCode } from '../i18n/languages.js';
 import { accountLanguage } from '../i18n/request.js';
@@ -395,13 +396,14 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
     }
     if (!fileStat.isFile()) throw new HttpError(404, 'book.fileNotFound');
 
-    let comic: Readable | undefined;
+    let content: Readable | undefined;
     let part: Part | null = null;
-    if (book.format === 'cbz' && req.method === 'GET') {
-      ({ book, part, stream: comic } = await openComic(books, config.booksDir, findBook, (current) => requestedPart(req, res, current)));
+    if (req.method === 'GET') {
+      if (book.format === 'cbz') ({ book, part, stream: content } = await openComic(books, config.booksDir, findBook, (current) => requestedPart(req, res, current)));
+      else ({ book, stream: content } = await openEpub(config.booksDir, findBook));
       // Client parti pendant l'attente d'une écriture : rien ne lirait ce flux, ni ne le fermerait.
       if (res.destroyed) {
-        comic.destroy();
+        content.destroy();
         return;
       }
     }
@@ -428,8 +430,8 @@ export function createOpdsRouter({ config, users, access, books, limiter }: Opds
         }
       });
     }
-    if (comic) send(res, next, comic, part ? 206 : 200);
-    else streamFile(req, res, next, filePath);
+    if (content) send(res, next, content, part ? 206 : 200);
+    else res.status(200).end();
   };
 
   router.route('/download/:file').get(handleDownload).head(handleDownload);

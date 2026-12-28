@@ -3,7 +3,8 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { MAX_ENTRIES } from '../cbz/archive.js';
 import { countPages, openPage } from '../cbz/pages.js';
-import { comicHeaders, completesFile, openComic, requestedPart } from '../cbz/stream.js';
+import { comicHeaders, completesFile, openComic, requestedPart, versionTag } from '../cbz/stream.js';
+import { openEpub } from '../epub/stream.js';
 import { FORMATS } from '../formats.js';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
@@ -44,7 +45,7 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
   const router = Router();
 
   // Le fichier part tel quel : rien n'en est extrait ni affiché par le serveur.
-  router.get('/:id/file', async (req, res, next) => {
+  router.get('/:id/file', async (req, res) => {
     const owner = userId(req);
     const id = bookId(req);
     const findBook = (): BookRecord => {
@@ -83,9 +84,17 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
       return;
     }
 
-    res.sendFile(book.file_path, { root: booksDir, headers }, (error) => {
-      if (error) next(error);
-      else if (req.method === 'GET' && res.statusCode === 200) markReceived(book.file_hash_md5);
+    const { book: sent, stream } = await openEpub(booksDir, findBook);
+    res.set({ ...headers, ETag: versionTag(sent), 'Content-Length': String(sent.file_size) });
+    if (req.fresh || req.method === 'HEAD') {
+      stream.destroy();
+      if (req.fresh) res.removeHeader('Content-Length');
+      res.status(req.fresh ? 304 : 200).end();
+      return;
+    }
+    pipeline(stream, res, (error) => {
+      if (!error) markReceived(sent.file_hash_md5);
+      else if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(`[livres] Envoi du livre #${id} interrompu :`, error);
     });
   });
 

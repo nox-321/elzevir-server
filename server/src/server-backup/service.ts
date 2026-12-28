@@ -91,6 +91,11 @@ export class ServerBackups {
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
   }
 
+  /** Une sauvegarde ou un téléchargement est en cours. */
+  get running(): boolean {
+    return this.current !== null;
+  }
+
   async overview(): Promise<BackupOverview> {
     const { config } = this.source;
     const row = this.row();
@@ -104,7 +109,7 @@ export class ServerBackups {
     ]);
     return {
       settings: { schedule: row.schedule, keep: row.keep, books: row.books === 1 },
-      running: this.current !== null,
+      running: this.running,
       copies,
       last_success_at: row.last_success_at,
       failure: row.last_failure && row.last_failure_at !== null ? { code: row.last_failure, at: row.last_failure_at } : null,

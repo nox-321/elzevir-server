@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { editBook } from '../src/epub/edit.js';
 import { md5File } from '../src/epub/hash.js';
 import { ingestEpub } from '../src/epub/ingest.js';
@@ -40,15 +40,21 @@ describe('hash MD5 et alias', () => {
     expect(hashRows(book.id)).toEqual([{ hash_md5: onDisk, is_current: 1 }]);
   });
 
-  it('produit un hash stable pour un même fichier importé deux fois (instances distinctes)', async () => {
-    const input = await buildEpub({ chapterText: 'stable' });
-    const first = await ingestEpub(context.epub, { ownerId: context.adminId, uploadPath: stageUpload(context, input), originalName: 'a.epub' });
-    const other = await createTestContext();
+  it('reconnaît un livre importé avant l’identifiant, connu sous l’empreinte de son fichier sans lui', async () => {
+    const own = await createTestContext();
     try {
-      const second = await ingestEpub(other.epub, { ownerId: other.adminId, uploadPath: stageUpload(other, input), originalName: 'a.epub' });
-      expect(second.file_hash_md5).toBe(first.file_hash_md5);
+      const input = await buildEpub({ chapterText: 'stable' });
+      const create = vi.spyOn(own.books, 'createWithHash');
+      const add = (ownerId: number) => ingestEpub(own.epub, { ownerId, uploadPath: stageUpload(own, input), originalName: 'a.epub' });
+      await add(own.adminId);
+      const { received: _received, uuid: _uuid, unmarked_md5: unmarked, ...book } = create.mock.calls[0]![1];
+      own.db.exec('DELETE FROM books');
+      // Tel que l'a laissé une version antérieure : ni identifiant dans le fichier, ni empreinte d'origine.
+      const old = own.books.createWithHash(own.adminId, { ...book, file_hash_md5: unmarked!, cover: null });
+      expect((await add(own.memberId)).file_hash_md5).toBe(old.file_hash_md5);
+      expect(own.db.prepare('SELECT COUNT(*) AS n FROM books').get()).toEqual({ n: 1 });
     } finally {
-      await other.close();
+      await own.close();
     }
   });
 
@@ -124,16 +130,22 @@ describe('hash MD5 et alias', () => {
     expect(context.books.findById(context.adminId, book.id)).toEqual(edited);
   });
 
-  it("refuse (409) le contenu d'un autre livre du compte et ne laisse aucune trace", async () => {
+  it('deux exemplaires corrigés à l’identique restent deux fichiers distincts', async () => {
     const other = await ingest({ title: 'Premier', chapterText: 'collision' });
     const book = await ingest({ title: 'Second', chapterText: 'collision' });
+    const edited = await editBook(context.epub, context.adminId, book.id, { title: other.title });
+    expect(edited.file_hash_md5).not.toBe(other.file_hash_md5);
+  });
+
+  it("refuse (409) le contenu d'un autre livre du compte et ne laisse aucune trace", async () => {
+    const other = await ingest({ title: 'Premier', chapterText: 'collision-2' });
+    const book = await ingest({ title: 'Second', chapterText: 'collision-2' });
     const before = hashRows(book.id);
-    const error = await editBook(context.epub, context.adminId, book.id, { title: other.title }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(HttpError);
-    expect((error as HttpError).status).toBe(409);
+    const commit = vi.fn();
+    expect(() => context.books.updateWithNewHash(context.adminId, book.id, book, { hashMd5: other.file_hash_md5, size: 1 }, commit)).toThrow(HttpError);
+    expect(commit).not.toHaveBeenCalled();
     expect(hashRows(book.id)).toEqual(before);
     expect(context.books.findById(context.adminId, book.id)).toEqual(book);
-    expect(readdirSync(context.config.tmpDir)).toEqual([]);
   });
 
   it("le contenu du livre privé d'un autre compte n'est ni refusé ni révélé, y compris en y revenant", async () => {

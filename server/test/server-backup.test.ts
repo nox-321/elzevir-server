@@ -92,7 +92,7 @@ describe('Sauvegarde du serveur entier', () => {
 
     const target = targetConfig();
     const first = await restoreBackup(target, archive);
-    expect(first).toMatchObject({ summary: { books: true, elzevir: '1.5.2' }, missingBooks: 0, previous: null });
+    expect(first).toMatchObject({ summary: { books: true, elzevir: '1.6.0' }, missingBooks: 0, previous: null });
     const check = () => {
       expect(readFileSync(path.join(target.booksDir, bookPath))).toEqual(readFileSync(dataFile('books', bookPath)));
       expect(readdirSync(target.coversDir)).toEqual(readdirSync(context.config.coversDir));
@@ -228,7 +228,7 @@ describe('Sauvegarde du serveur entier', () => {
         size: Buffer.byteLength(file.content),
         sha256: ('sha256' in file ? file.sha256 : undefined) ?? sha(file.content),
       }));
-      entries.push(['elzevir-backup.json', JSON.stringify({ format, elzevir: '1.5.2', created_at: 1, books: true, files })]);
+      entries.push(['elzevir-backup.json', JSON.stringify({ format, elzevir: '1.6.0', created_at: 1, books: true, files })]);
       const file = path.join(folder, 'forge.zip');
       writeFileSync(file, patch(await zip(entries)));
       return file;

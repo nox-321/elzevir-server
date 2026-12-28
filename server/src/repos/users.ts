@@ -207,8 +207,8 @@ export class UsersRepo {
       if (books === 'transfer') {
         this.db
           .prepare(
-            `INSERT OR IGNORE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id)
-             SELECT e.user_id, f.hash_md5, f.partial_md5, f.book_id
+            `INSERT OR IGNORE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id, edition, same_text)
+             SELECT e.user_id, f.hash_md5, f.partial_md5, f.book_id, f.edition, f.same_text
                FROM uploaded_files f JOIN library_entries e ON e.book_id = f.book_id
               WHERE f.user_id = ? AND e.id IN (SELECT value FROM json_each(?))`,
           )

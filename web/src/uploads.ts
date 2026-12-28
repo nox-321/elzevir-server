@@ -1,11 +1,11 @@
-import type { BookFormat } from './api';
+import type { BookFormat, ProbableDuplicate } from './api';
 import { formatPercent } from './format';
 import { t } from './i18n/language';
 
 export type UploadState =
   | { kind: 'waiting' }
   | { kind: 'sending'; fraction: number }
-  | { kind: 'done'; bookId: number }
+  | { kind: 'done'; bookId: number; duplicate: ProbableDuplicate | null }
   /** `bookId` : livre déjà présent dans la bibliothèque. */
   | { kind: 'error'; message: string; bookId: number | null };
 

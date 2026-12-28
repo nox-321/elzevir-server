@@ -19,11 +19,13 @@
 | `PUT /device/inventory` | HTTP Basic (account password) | list of the books actually on the e-reader |
 | `PUT /device/annotations` | HTTP Basic (account password) | highlights and notes taken on the e-reader |
 | `PUT /device/statistics` | HTTP Basic (account password) | reading time per book and per day |
+| `PUT /device/metadata` | HTTP Basic (account password) | book details corrected on the e-reader, since 1.6.0 |
+| `PUT /device/reviews` | HTTP Basic (account password) | ratings and reviews written on the e-reader, since 1.6.0 |
 | `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
 | `POST /device/books` | HTTP Basic (account password) | sending a book from the e-reader to the library |
 | `GET /device/fonts`, `GET /device/fonts/:id` | HTTP Basic (account password) | installing the account's fonts on the e-reader |
 
-The catalog, kosync, the backups, the inventory, the highlights, the statistics, the confirmations, the sent books and the fonts require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
+The catalog, kosync, the backups, the inventory, the highlights, the statistics, the corrections, the reviews, the confirmations, the sent books and the fonts require HTTPS, unless `OPDS_ALLOW_HTTP=true` (local tests only).
 
 **Wherever this page says "account password", the access given by [pairing](#pairing-with-a-code) works too**, and its MD5 works as the sync key.
 
@@ -127,7 +129,7 @@ Full rules: [`SPEC-ENVOI-CIBLE.md`](SPEC-ENVOI-CIBLE.md) (French).
 
 A correction changes the title in the catalog, hence the name KOReader gives the file, but not the identifier in the download address. Elzevir does not rename its own files. The plugin (1.2.1) uses that identifier, and `book_ids` in the [inventory](#inventory) response, to replace the file already on the e-reader instead of adding a second one.
 
-**An identifier alone does not prove anything**: a reinstalled server gives the same ones to other books. The plugin therefore only replaces a file whose contents are the same. This relies on what a correction changes: in an EPUB, the OPF file; in a CBZ, `ComicInfo.xml`. **If a correction ever changes another entry of the archive, the plugin has to change too**, otherwise duplicates come back.
+**An identifier alone does not prove anything**: a reinstalled server gives the same ones to other books. The plugin therefore only replaces a file whose contents are the same. This relies on what a correction changes: in an EPUB, the OPF file; in a CBZ, `ComicInfo.xml`. The [Elzevir identifier](#elzevir-identifier) is written in the same entries. **If a correction ever changes another entry of the archive, the plugin has to change too**, otherwise duplicates come back.
 
 Full rules: [`SPEC-DOUBLON.md`](SPEC-DOUBLON.md) (French).
 
@@ -227,6 +229,7 @@ Any other `format` is refused. The server keeps the last 10 backups per e-reader
 - `removed_books`: the received fingerprints, in lower case, of books this account deleted, no longer sees, and may bring back with `force=1` ([below](#sending-books)). Never offer them unasked. In a common library, only whoever added the book and the administrators get them. A server that does not know `force` leaves the field out.
 - `book_ids`: for the recognized fingerprints, in lower case, the identifier of the book **for this account**: the number in its download address, `/opds/download/12.epub`. Every known version of a book gives the same identifier. A fingerprint shared by several books is left out, though it is not in `unknown_books` either. An older server leaves the field out.
 - `annotations`, `statistics`: only when the request has a `device_id`. For each fingerprint this e-reader has already sent highlights or reading time for, the `state` it gave with them ([below](#highlights-and-reading-time)). An older server leaves both fields out: send nothing.
+- `metadata`: same thing for the [corrections made on the e-reader](#corrections-made-on-the-e-reader). A server older than 1.6.0 leaves it out: send nothing.
 
 | Status | Meaning |
 |---|---|
@@ -292,6 +295,72 @@ Sent after the inventory, whose response tells what the server already has. Each
 | Account | 50,000 annotations; 200,000 days, 20,000 books |
 
 Errors are those of the inventory, plus `403` when the account is over its limit. Both are private: never shown to another account, even for a shared book.
+
+## Corrections made on the e-reader
+
+KOReader does not change the book: it writes the details edited in "Book information" to `custom_metadata.lua`, next to it. The plugin (1.6.0) reads that file, leaves out what it wrote there itself for a CBZ, and sends the rest after the inventory. Full rules: [`SPEC-METADONNEES.md`](SPEC-METADONNEES.md) (French).
+
+`PUT /device/metadata`:
+
+```json
+{
+  "format": 1,
+  "device_id": "0123456789abcdef0123456789abcdef",
+  "books": [
+    {
+      "book": "fedcba9876543210fedcba9876543210",
+      "state": "00112233445566778899aabbccddeeff",
+      "fields": { "title": "Corrected title", "authors": ["Jane Example"], "series": "Cycle", "series_index": 2, "language": "en", "description": "Summary" }
+    }
+  ]
+}
+```
+
+- `state`: as for highlights, **only send the books whose `state` differs** from the one in `metadata`, in the inventory's response.
+- `fields`: **all** the corrections of the book on this e-reader; they replace those it sent before. A missing or `null` field is not corrected. `{}` withdraws them all.
+- **No book is changed.** Each value that differs from the current one becomes a suggestion, accepted or ignored in the web app. A value the account ignored for that field is not suggested again.
+- Response: `200` with `{ "received": 1, "ignored": [] }`. `ignored` lists the fingerprints the account does not know, or that belong to several books.
+- Limits: 4 MB, 1,000 books, 120 requests in 15 minutes; `title` 500 characters, `authors` 30 names of 200, `series` 200, `language` 35, `description` 20,000, `series_index` from 0 to 100,000. Beyond that, the whole request is refused with `400`: leave the value out rather than cut it.
+
+For the web app, `GET /api/metadata-proposals` lists the suggestions, `GET …/count` counts them, and `POST …/accept` and `POST …/ignore` take `{ "ids": [1, 2] }`, for one book at a time. `accept` answers `403` without the right to edit the book, and `409` if a suggestion no longer exists or if a volume number has no series.
+
+## Ratings and reviews
+
+KOReader keeps the rating and the review of a book in its settings (`summary.rating`, `summary.note`). The plugin (1.6.0) sends them after the inventory. They are private: no other account sees them, even for a shared book. Full rules: [`SPEC-LOT-1.6.0.md`](SPEC-LOT-1.6.0.md) (French), point 5.
+
+`PUT /device/reviews`:
+
+```json
+{
+  "device_id": "0123456789abcdef0123456789abcdef",
+  "books": [
+    { "partial_md5": "fedcba9876543210fedcba9876543210", "rating": 4, "review": "Read it twice." }
+  ]
+}
+```
+
+- `partial_md5`: the file's partial MD5, as in the [inventory](#inventory). A book may be sent once per copy.
+- `rating`: whole number from 1 to 5, or `null`. `review`: text, 20,000 characters at most, or `null`. A missing field, and an empty text, count as `null`.
+- `device_id`: optional but **recommended**, the same as everywhere else. Without it, the server uses the identifier of the [paired access](#pairing-with-a-code); with the account password, all the e-readers without it count as one.
+- `format`: optional, `1` if present.
+- **Sending the same values again changes nothing.** The server remembers the last rating and review received from each e-reader for each file, and only takes into account a value that differs from it. The plugin can therefore send all its reviews at every sync, or only the ones that changed. When it differs, the latest wins: the value replaces the one on the site.
+- **The first time** an e-reader sends a book, a value typed on the site is kept if it differs: the values sent have no date, so nothing says which is newer. The next change made on the e-reader wins.
+- `null` never erases a value typed on the site. It only withdraws a value this same e-reader had sent, if it is still the current one.
+- Rating and review are independent of each other.
+- Response: `200` with `{ "received": 1, "ignored": [] }`. `ignored` lists the fingerprints the account does not know, or that belong to several books; nothing is kept of them: send them again later.
+- Nothing comes back to the e-reader: the site never changes a rating or a review in KOReader.
+- Limits: 4 MB, 5,000 books, 120 requests in 15 minutes. Beyond them, or with an invalid value, the whole request is refused with `400` or `413`. Other errors are those of the inventory. `404`: server older than 1.6.0.
+
+For the web app: `PUT /api/books/:id/review` takes `{ "rating": 4, "review": "…" }`, both optional, `null` to erase; `GET /api/books` takes `rating=1`…`5` or `none`, and `sort=rating`.
+
+## Elzevir identifier
+
+Each book has a UUID, written as `urn:elzevir:<uuid>`:
+
+- **EPUB**: an additional `dc:identifier`, last in the metadata. The package's `unique-identifier` and the ISBN are never changed: embedded fonts may be obfuscated with the former.
+- **CBZ**: a comment at the end of `ComicInfo.xml`, which has no field for it.
+
+**It proves nothing**: any file can carry any identifier. Elzevir only uses it to report a probable duplicate (`probable_duplicate` when a book is added, and the Duplicates page of the web app), never to merge or replace by itself.
 
 ## Sending books
 

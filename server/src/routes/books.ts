@@ -11,10 +11,11 @@ import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { allowLongReception } from '../lib/reception.js';
 import { parseWith } from '../lib/validate.js';
-import { BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
+import { BOOK_SORTS, BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
 import { MAX_DEVICE_TOKENS, type DeviceAccessRepo } from '../repos/device-access.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
 import type { BookProgress, ProgressRepo } from '../repos/progress.js';
+import type { ReviewsRepo } from '../repos/reviews.js';
 import type { BookShelfRef, ShelvesRepo } from '../repos/shelves.js';
 
 /**
@@ -71,6 +72,7 @@ export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Re
     has_cover: book.cover_path !== null,
     status: book.status,
     status_source: book.status_source,
+    rating: book.rating,
     sync_enabled: book.sync_enabled,
     sent_at: book.sent_at,
     deleted_at: book.deleted_at,
@@ -87,7 +89,7 @@ export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Re
 }
 
 /** Dernière progression connue ; `updated_at` est un epoch en secondes. */
-function toPublicProgress(found: BookProgress | undefined): BookProgress | null {
+export function toPublicProgress(found: BookProgress | undefined): BookProgress | null {
   return found ? { percentage: found.percentage, device: found.device, updated_at: found.updated_at } : null;
 }
 
@@ -120,6 +122,8 @@ const listSchema = z.object({
   share: z.enum(SHARE_FILTERS).optional(),
   device: z.enum(DEVICE_FILTERS).optional(),
   format: z.enum(BOOK_FORMATS).optional(),
+  rating: z.union([z.literal('none'), z.coerce.number().int().min(1).max(5)]).optional(),
+  sort: z.enum(BOOK_SORTS).optional(),
 });
 
 const patchSchema = z
@@ -156,6 +160,14 @@ const syncSchema = z.object({
   undo: z.boolean().optional(),
 });
 
+/** Longueur d'un avis, sur le site et sur la liseuse. */
+export const MAX_REVIEW = 20_000;
+
+const reviewSchema = z
+  .strictObject({ rating: z.number().int().min(1).max(5).nullable(), review: nullableText(MAX_REVIEW) })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
+
 const shareSchema = z.strictObject({ shared: z.boolean() });
 
 function toPatch(input: z.infer<typeof patchSchema>): BookPatch {
@@ -183,10 +195,11 @@ export interface BooksRouterDeps {
   progress: ProgressRepo;
   inventories: InventoriesRepo;
   access: DeviceAccessRepo;
+  reviews: ReviewsRepo;
   epub: EpubContext;
 }
 
-export function createBooksRouter({ books, shelves, progress, inventories, access, epub }: BooksRouterDeps): Router {
+export function createBooksRouter({ books, shelves, progress, inventories, access, reviews, epub }: BooksRouterDeps): Router {
   const router = Router();
 
   const upload = createBookUpload(epub.tmpDir);
@@ -212,6 +225,8 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
       ...(filters.share ? { share: filters.share } : {}),
       ...(filters.device ? { device: filters.device } : {}),
       ...(filters.format ? { format: filters.format } : {}),
+      ...(filters.rating !== undefined ? { rating: filters.rating } : {}),
+      ...(filters.sort ? { sort: filters.sort } : {}),
     });
     const ids = page.items.map((book) => book.id);
     const shelvesMap = shelves.mapShelvesByBookIds(owner, ids);
@@ -240,7 +255,10 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
     const created = await ingestBook(epub, { ownerId: owner, uploadPath: file.path, originalName: file.originalname });
     // La liseuse a pu envoyer une progression pour ce fichier avant qu'il soit ajouté.
     progress.alignStatuses(owner, [created.id]);
-    res.status(201).json(toPublicBook(books.findById(owner, created.id) ?? created, []));
+    res.status(201).json({
+      ...toPublicBook(books.findById(owner, created.id) ?? created, []),
+      probable_duplicate: books.findProbableDuplicate(owner, created.id),
+    });
   });
 
   router.get('/:id', (req, res) => {
@@ -251,7 +269,9 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
     const bookShelves = shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? [];
     res.json({
       ...toPublicBook(book, bookShelves),
+      review: reviews.find(owner, id)?.review ?? null,
       hashes: books.listHashes(owner, id),
+      probable_duplicate: books.findProbableDuplicate(owner, id),
       progress: toPublicProgress(progress.latestForBook(owner, id)),
       on_device: books.listPresent(owner, [id]).has(id),
       ...targets(owner, id),
@@ -312,6 +332,14 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
     const { shared } = parseWith(shareSchema, req.body);
     const updated = books.setShared(owner, id, shared);
     res.json(toPublicBook(updated, shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? []));
+  });
+
+  /** Note et avis, privés : ouverts à qui voit le livre, même sans droit sur sa fiche. */
+  router.put('/:id/review', (req, res) => {
+    const owner = userId(req);
+    const id = bookId(req);
+    if (!reviews.save(owner, id, parseWith(reviewSchema, req.body), Math.floor(Date.now() / 1000))) throw new HttpError(404, 'book.notFound');
+    res.json(reviews.find(owner, id));
   });
 
   router.get('/:id/cover', (req, res, next) => {

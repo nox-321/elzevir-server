@@ -2,23 +2,30 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { AttemptLimiter } from './auth/bruteforce.js';
 import { SessionService } from './auth/session.js';
-import { createApp, createModules } from './app.js';
+import { bookFiles, createApp, createMarking, createModules } from './app.js';
 import { bootstrapAdmin } from './bootstrap.js';
 import { undoInterruptedWrites } from './cbz/edit.js';
 import { ConfigError, ensureDataDirs, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { backfillPartialHashes } from './epub/partial-hash-backfill.js';
+import { settleInterruptedEpubWrites } from './epub/replace.js';
 import { RECEPTION_LIMITS } from './lib/reception.js';
 import { SERVER_VERSION } from './lib/version.js';
 import { AnnotationsRepo } from './repos/annotations.js';
+import { ProposalsRepo } from './repos/proposals.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
 import { DeviceAccessRepo } from './repos/device-access.js';
+import { DevicesRepo } from './repos/devices.js';
+import { DuplicatesRepo } from './repos/duplicates.js';
 import { FontsRepo } from './repos/fonts.js';
 import { InventoriesRepo } from './repos/inventories.js';
+import { MarkingRepo } from './repos/marking.js';
 import { ModulesRepo } from './repos/modules.js';
 import { ProgressRepo } from './repos/progress.js';
 import { ProviderTokensRepo } from './repos/provider-tokens.js';
+import { ReviewsRepo } from './repos/reviews.js';
+import { SeriesGapsRepo } from './repos/series-gaps.js';
 import { ShelvesRepo } from './repos/shelves.js';
 import { StatisticsRepo } from './repos/statistics.js';
 import { UsersRepo } from './repos/users.js';
@@ -41,6 +48,8 @@ async function main(): Promise<void> {
 
   const books = new BooksRepo(db);
   const shelves = new ShelvesRepo(db);
+  const settled = await settleInterruptedEpubWrites(bookFiles(config, books));
+  if (settled.finished > 0) process.stdout.write(`[livres] Écriture interrompue terminée pour ${settled.finished} EPUB.\n`);
   const undone = await undoInterruptedWrites(books, config.booksDir);
   if (undone.restored > 0) process.stdout.write(`[livres] Écriture interrompue annulée pour ${undone.restored} CBZ : corrections à refaire.\n`);
   const backfill = await backfillPartialHashes({ books, booksDir: config.booksDir });
@@ -50,11 +59,17 @@ async function main(): Promise<void> {
   const modules = createModules({ config, users, books, progress }, new ModulesRepo(db));
   const secret = SessionService.loadSecret(config.dataDir);
   const serverBackups = new ServerBackups({ config, db });
+  const marking = createMarking({ config, books, serverBackups }, new MarkingRepo(db));
   const app = createApp({
+    marking,
     config,
     serverBackups,
     users,
     deviceAccess: new DeviceAccessRepo(db, secret),
+    devices: new DevicesRepo(db),
+    duplicates: new DuplicatesRepo(db, books),
+    gaps: new SeriesGapsRepo(db),
+    reviews: new ReviewsRepo(db),
     books,
     shelves,
     sessions: new SessionService(db, secret, config.sessionTtlDays),
@@ -64,6 +79,7 @@ async function main(): Promise<void> {
     fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
+    proposals: new ProposalsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
     modules,
@@ -105,8 +121,9 @@ async function main(): Promise<void> {
     clearInterval(purgeTimer);
     const modulesStopped = modules.shutdown().catch((error: unknown) => console.error('[modules] Arrêt :', error));
     const backupsStopped = serverBackups.stop();
+    const markingStopped = marking.shutdown();
     server.close(() => {
-      void Promise.all([modulesStopped, backupsStopped]).then(() => {
+      void Promise.all([modulesStopped, backupsStopped, markingStopped]).then(() => {
         db.close();
         process.exit(0);
       });

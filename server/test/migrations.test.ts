@@ -146,4 +146,36 @@ describe('Runner de migrations SQLite', () => {
       copy.close();
     }
   });
+
+  it('025 : chaque livre déjà présent reçoit un identifiant propre, et garde ses empreintes', () => {
+    const dbPath = makeTempDbPath();
+    const migrationsDir = makeTempDir();
+    const files = readdirSync(MIGRATIONS_DIR);
+    for (const name of files.filter((file) => file < '025')) copyFileSync(path.join(MIGRATIONS_DIR, name), path.join(migrationsDir, name));
+    const old = openDatabase(dbPath, migrationsDir);
+    const insert = old.prepare(
+      `INSERT INTO books (title, sort_title, authors_json, file_path, file_hash_md5, file_size, format) VALUES (@n, @n, '[]', @n, @n, 1, @format)`,
+    );
+    const hash = old.prepare('INSERT INTO document_hashes (book_id, hash_md5, partial_md5, is_current) VALUES (?, ?, ?, 1)');
+    for (let i = 0; i < 300; i += 1) hash.run(insert.run({ n: `l${i}`, format: i % 3 ? 'epub' : 'cbz' }).lastInsertRowid, `l${i}`, `p${i}`);
+    const before = old.prepare('SELECT * FROM books ORDER BY id').all();
+    const hashes = old.prepare('SELECT * FROM document_hashes ORDER BY rowid').all();
+    old.close();
+
+    for (const name of files.filter((file) => file.startsWith('025'))) copyFileSync(path.join(MIGRATIONS_DIR, name), path.join(migrationsDir, name));
+    const db = openDatabase(dbPath, migrationsDir);
+    try {
+      const books = db.prepare('SELECT * FROM books ORDER BY id').all() as Array<{ uuid: string; uuid_in_file: number }>;
+      expect(books.map(({ uuid: _uuid, uuid_in_file: _inFile, found_uuid: _found, ...rest }: Record<string, unknown>) => rest)).toEqual(before);
+      expect(new Set(books.map(({ uuid }) => uuid)).size).toBe(300);
+      for (const { uuid, uuid_in_file: inFile } of books) {
+        expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        expect(inFile).toBe(0);
+      }
+      expect(db.prepare('SELECT * FROM document_hashes ORDER BY rowid').all()).toEqual(hashes.map((row) => ({ ...(row as object), only_marked_since: 0 })));
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
 });

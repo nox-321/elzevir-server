@@ -1,6 +1,7 @@
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { PlainKey } from '../i18n/messages.js';
 import { LocalizedError, msg, type LocalizedText } from '../i18n/text.js';
+import { readUrn, toUrn } from './identity.js';
 import { decodeEntities, normalizeIsbn, stripIsbnDecorations } from './normalize.js';
 import type { Author, OpfCreator, OpfEdits, OpfMetadata, OpfSeries } from './types.js';
 
@@ -259,11 +260,8 @@ export function parseOpf(xml: string): OpfMetadata {
     })
     .filter((creator) => creator.name.length > 0);
 
-  let isbn: string | null = null;
-  for (const identifier of elementsOf(kids, 'identifier')) {
-    isbn = normalizeIsbn(elementText(identifier));
-    if (isbn !== null) break;
-  }
+  const identifiers = elementsOf(kids, 'identifier').map(elementText);
+  const first = (read: (value: string) => string | null): string | null => identifiers.map(read).find((value) => value !== null) ?? null;
 
   const dates = elementsOf(kids, 'date');
   const publicationDate = dates.find((node) => getAttr(node, 'opf:event', 'event') !== 'modification') ?? dates[0];
@@ -273,7 +271,8 @@ export function parseOpf(xml: string): OpfMetadata {
     title: text(mainTitle),
     creators,
     language: text(elementsOf(kids, 'language')[0]),
-    isbn,
+    isbn: first(normalizeIsbn),
+    elzevirId: first(readUrn),
     publisher: text(elementsOf(kids, 'publisher')[0]),
     date: text(publicationDate),
     description: text(elementsOf(kids, 'description')[0]),
@@ -418,6 +417,31 @@ function setIsbn(tree: OpfTree, dc: string, isbn: string | null): void {
   insertAfter(tree.kids, identifiers[identifiers.length - 1] ?? lastDcElement(tree, dc), created);
 }
 
+/** Identifiants Elzevir que l'on peut remplacer : pas celui du paquet, dont dépend la lecture des polices protégées. */
+function elzevirNodes(tree: OpfTree): XmlNode[] {
+  const uniqueId = getAttr(tree.pkg, 'unique-identifier');
+  return elementsOf(tree.kids, 'identifier').filter((node) => readUrn(elementText(node)) !== null && (uniqueId === null || getAttr(node, 'id') !== uniqueId));
+}
+
+/** Après les autres : des lecteurs prennent le premier identifiant venu pour déchiffrer les polices. */
+function setElzevirId(tree: OpfTree, dc: string, uuid: string): void {
+  for (const node of elzevirNodes(tree)) removeNode(tree.kids, node);
+  const anchor = elementsOf(tree.kids, 'identifier').pop() ?? lastDcElement(tree, dc);
+  insertAfter(tree.kids, anchor, makeElement(`${dc}:identifier`, {}, toUrn(uuid)));
+}
+
+/** `after` est-il `before` avec cet identifiant Elzevir en plus, une seule fois, et rien d'autre de changé ? */
+export function isMarkedCopy(before: string, after: string, uuid: string): boolean {
+  const withoutId = (xml: string): { found: string[]; rest: string } => {
+    const tree = loadTree(stripBom(xml).body);
+    const nodes = elzevirNodes(tree);
+    for (const node of nodes) removeNode(tree.kids, node);
+    return { found: nodes.map(elementText), rest: JSON.stringify(tree.doc) };
+  };
+  const [old, marked] = [withoutId(before), withoutId(after)];
+  return marked.found.length === 1 && marked.found[0] === toUrn(uuid) && marked.rest === old.rest;
+}
+
 function formatIndex(index: number): string {
   return String(index);
 }
@@ -521,6 +545,7 @@ export function rewriteOpf(xml: string, edits: OpfEdits): string {
   if (edits.publishedDate !== undefined) setSimple(tree, dc, 'date', edits.publishedDate);
   if (edits.description !== undefined) setSimple(tree, dc, 'description', edits.description);
   if (edits.series !== undefined) setSeries(tree, edits.series);
+  if (edits.elzevirId !== undefined) setElzevirId(tree, dc, edits.elzevirId);
 
   const output = restoreOuterWhitespace(body, builder.build(tree.doc) as string);
   const validity = XMLValidator.validate(output);

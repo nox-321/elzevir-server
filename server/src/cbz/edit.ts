@@ -4,9 +4,9 @@ import path from 'node:path';
 import { partialMd5Handle } from '../epub/hash.js';
 import type { EpubContext } from '../epub/types.js';
 import { FORMATS } from '../formats.js';
-import type { BookFields, BookRecord, BooksRepo, CbzOriginal, CbzOutcome, CbzWrite } from '../repos/books.js';
+import type { BookFields, BookRecord, BooksRepo, CbzOriginal, CbzOutcome, CbzWrite, FileVersion } from '../repos/books.js';
 import { MAX_COMIC_INFO_BYTES, readRange } from './archive.js';
-import { comicDetails, sameDetails, writeComicInfo, type ComicDetails } from './comic-info.js';
+import { comicDetails, sameDetails, writeComicInfo, writeIdentity, type ComicDetails } from './comic-info.js';
 import { buildEnding, readArchiveIndex, readExactly } from './ending.js';
 
 async function writeAt(file: FileHandle, data: Buffer, start: number): Promise<void> {
@@ -65,6 +65,9 @@ export async function undoInterruptedWrites(books: BooksRepo, booksDir: string):
   return result;
 }
 
+/** Pourquoi une archive reste telle quelle. */
+export type CbzRefusal = 'archive' | 'comicInfo';
+
 interface Plan {
   /** Début de l'index du fichier reçu. */
   start: number;
@@ -74,23 +77,64 @@ interface Plan {
   ending: Buffer;
 }
 
-/** Suite à donner au fichier reçu pour qu'il porte cette fiche ; `null` : archive à ne pas modifier. `tag` rend la suite unique. */
-async function planEnding(file: FileHandle, original: CbzOriginal, details: ComicDetails, tag?: string): Promise<Plan | null> {
+/**
+ * Suite à donner au fichier reçu pour qu'il porte cette fiche et l'identifiant du livre, ou raison de ne pas y toucher. `tag`
+ * rend la suite unique. Un `ComicInfo.xml` illisible n'est remplacé que si la fiche a été corrigée ; il ne l'est pas pour
+ * l'identifiant seul (`comicInfo`).
+ */
+async function planEnding(file: FileHandle, original: CbzOriginal, details: ComicDetails, uuid: string, tag?: string): Promise<Plan | CbzRefusal> {
   const index = await readArchiveIndex(file, original.size);
-  if (!index) return null;
+  if (!index) return 'archive';
+  const { comicInfo } = index;
   const same = sameDetails(details, JSON.parse(original.details) as ComicDetails);
-  const written = same ? null : writeComicInfo(index.comicInfo?.content ?? null, details);
-  if (!written) return { start: index.start, content: null, ending: Buffer.alloc(0) };
-  const content = tag ? Buffer.concat([written, Buffer.from(`<!-- ${tag} -->\n`)]) : written;
+  const written = same ? null : writeComicInfo(comicInfo?.content ?? null, details);
+  if (!written && comicInfo && !comicInfo.content) return 'comicInfo';
+  const identified = writeIdentity(written ?? comicInfo?.content ?? null, uuid);
+  if (!identified) return 'comicInfo';
+  const content = tag ? Buffer.concat([identified, Buffer.from(`<!-- ${tag} -->\n`)]) : identified;
   const ending = content.length > MAX_COMIC_INFO_BYTES ? null : buildEnding(index, content);
-  if (!ending || original.size + ending.length > FORMATS.cbz.maxBytes) return null;
+  if (!ending || original.size + ending.length > FORMATS.cbz.maxBytes) return 'archive';
   return { start: index.start, content, ending };
 }
 
+type CbzFile = Pick<BookRecord, 'book_id' | 'file_path' | 'file_size' | 'file_hash_md5'>;
+
 /**
- * Correction d'un CBZ, sans le recopier : la suite qui porte la nouvelle fiche remplace celle de la correction précédente,
- * après le fichier reçu, dont aucun octet ne change. La fin du fichier est d'abord gardée dans la base ; elle est remise en
- * place au moindre échec, ou au démarrage suivant. À appeler sous `serializeBook`.
+ * Remplace la suite du fichier reçu. La fin actuelle est d'abord gardée dans la base ; elle est remise en place au moindre
+ * échec, ou au démarrage suivant. `save` enregistre la nouvelle version, et appelle la fonction reçue avant de valider.
+ */
+async function writePlan<T>(
+  books: BooksRepo,
+  file: FileHandle,
+  book: CbzFile,
+  original: CbzOriginal,
+  { start, content, ending }: Plan,
+  hashMd5: string,
+  save: (version: FileVersion, commitFile: () => void) => T,
+): Promise<T> {
+  const { book_id: bookId } = book;
+  const previous = { start, ending: await readExactly(file, start, book.file_size - start) };
+  books.beginCbzWrite(bookId, previous);
+  try {
+    await replaceEnding(file, original.size, ending);
+    const size = original.size + ending.length;
+    await checkResult(file, size, content);
+    return save({ hashMd5, partialMd5: await partialMd5Handle(file), size }, () => books.endCbzWrite(bookId));
+  } catch (error) {
+    // Si cela échoue aussi, la fin d'origine reste dans la base : elle sert aux téléchargements d'ici le démarrage suivant.
+    try {
+      await replaceEnding(file, previous.start, previous.ending);
+      books.endCbzWrite(bookId);
+    } catch (failure) {
+      console.error(`[livres] Écriture non annulée pour « ${book.file_path} », nouvel essai au prochain démarrage :`, failure);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Correction d'un CBZ, sans le recopier : la suite qui porte la nouvelle fiche et l'identifiant du livre remplace celle de la
+ * correction précédente, après le fichier reçu, dont aucun octet ne change. À appeler sous `serializeBook`.
  *
  * Une archive que l'on ne sait pas modifier sans risque reste telle quelle : la correction n'est faite que dans la base.
  */
@@ -108,8 +152,11 @@ export async function editCbz({ books, booksDir }: EpubContext, ownerId: number,
     const interrupted = books.findCbzWrite(bookId);
     if (interrupted && !(await undoWrite(books, file, book, interrupted))) return onlyInDatabase();
 
-    let plan = await planEnding(file, original, details);
-    if (!plan) return onlyInDatabase();
+    const uuid = books.uuidOf(bookId);
+    let plan = await planEnding(file, original, details, uuid);
+    // La fiche est de nouveau celle du fichier reçu, qui ne peut pas porter l'identifiant : il revient tel quel.
+    if (plan === 'comicInfo') plan = await planOriginal(file, original);
+    if (typeof plan === 'string') return onlyInDatabase();
     const start = await hashStart(file, original.size);
     // Fichier modifié hors d'Elzevir : ne pas aggraver.
     if (start.copy().digest('hex') !== books.findOriginalMd5(bookId)) return onlyInDatabase();
@@ -117,30 +164,48 @@ export async function editCbz({ books, booksDir }: EpubContext, ownerId: number,
     let hashMd5 = start.copy().update(plan.ending).digest('hex');
     if (hashMd5 === book.file_hash_md5) return books.updateFields(ownerId, id, fields, outcome(true));
     if (books.isHashHidden(ownerId, bookId, hashMd5)) {
-      plan = await planEnding(file, original, details, randomUUID());
-      if (!plan) return onlyInDatabase();
+      plan = await planEnding(file, original, details, uuid, randomUUID());
+      if (typeof plan === 'string') return onlyInDatabase();
       hashMd5 = start.copy().update(plan.ending).digest('hex');
     }
-    const { content, ending } = plan;
+    const marked = plan.content !== null;
+    return await writePlan(books, file, book, original, plan, hashMd5, (version, commitFile) =>
+      books.updateWithNewHash(ownerId, id, fields, version, commitFile, { cbz: outcome(true), marked }),
+    );
+  } finally {
+    await file.close();
+  }
+}
 
-    const previous = { start: plan.start, ending: await readExactly(file, plan.start, book.file_size - plan.start) };
-    books.beginCbzWrite(bookId, previous);
-    try {
-      await replaceEnding(file, original.size, ending);
-      const size = original.size + ending.length;
-      await checkResult(file, size, content);
-      const partialMd5 = await partialMd5Handle(file);
-      return books.updateWithNewHash(ownerId, id, fields, { hashMd5, partialMd5, size }, () => books.endCbzWrite(bookId), outcome(true));
-    } catch (error) {
-      // Si cela échoue aussi, la fin d'origine reste dans la base : elle sert aux téléchargements d'ici le démarrage suivant.
-      try {
-        await replaceEnding(file, previous.start, previous.ending);
-        books.endCbzWrite(bookId);
-      } catch (failure) {
-        console.error(`[livres] Écriture non annulée pour « ${book.file_path} », nouvel essai au prochain démarrage :`, failure);
-      }
-      throw error;
-    }
+async function planOriginal(file: FileHandle, original: CbzOriginal): Promise<Plan | CbzRefusal> {
+  const index = await readArchiveIndex(file, original.size);
+  return index ? { start: index.start, content: null, ending: Buffer.alloc(0) } : 'archive';
+}
+
+/** Issue d'un marquage : `changed`, fichier modifié hors d'Elzevir. */
+export type MarkOutcome = 'marked' | 'changed' | CbzRefusal;
+
+/** Écrit l'identifiant dans un CBZ dont la fiche ne change pas. À appeler sous `serializeBook`. */
+export async function markCbz({ books, booksDir }: EpubContext, book: CbzFile & BookFields & { details_in_file: boolean }): Promise<MarkOutcome> {
+  // Déjà reconnu impossible à modifier, lors d'une correction.
+  if (!book.details_in_file) return 'archive';
+  const { book_id: bookId } = book;
+  const details = comicDetails(book);
+  const original = books.findCbzOriginal(bookId) ?? { size: book.file_size, details: JSON.stringify(details) };
+  const file = await open(path.join(booksDir, book.file_path), 'r+');
+  try {
+    const interrupted = books.findCbzWrite(bookId);
+    if (interrupted && !(await undoWrite(books, file, book, interrupted))) return 'changed';
+    const whole = await hashStart(file, (await file.stat()).size);
+    if (whole.digest('hex') !== book.file_hash_md5) return 'changed';
+
+    const plan = await planEnding(file, original, details, books.uuidOf(bookId));
+    if (typeof plan === 'string') return plan;
+    const hashMd5 = (await hashStart(file, original.size)).update(plan.ending).digest('hex');
+    await writePlan(books, file, book, original, plan, hashMd5, (version, commitFile) =>
+      books.markFile(bookId, version, commitFile, { original, in_file: true }),
+    );
+    return 'marked';
   } finally {
     await file.close();
   }

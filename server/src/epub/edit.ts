@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { renameSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { editCbz } from '../cbz/edit.js';
@@ -10,7 +9,8 @@ import type { BookFields, BookRecord } from '../repos/books.js';
 import { rewriteArchive, tagArchive } from './archive.js';
 import { md5File, partialMd5File } from './hash.js';
 import { computeSortTitle } from './normalize.js';
-import { OpfError, readOpfForEdit } from './opf.js';
+import { OpfError, readOpfForEdit, rewriteOpf } from './opf.js';
+import { replaceEpub, settleEpubWrite } from './replace.js';
 import type { Author, EpubContext, OpfEdits } from './types.js';
 import { EpubFormatError, ZipArchive, readEpubPackage } from './unzip.js';
 
@@ -84,12 +84,13 @@ function buildEdits(patch: BookPatch, fields: BookFields): OpfEdits {
  * Édition des métadonnées : réécrit l'OPF du fichier courant, produit une nouvelle archive, calcule le nouveau MD5,
  * puis — dans une seule transaction — met à jour la fiche, passe l'ancien hash en alias (`is_current = 0`) et enregistre
  * le nouveau, ou rend courant celui d'une ancienne version si l'on y revient. Le nom du fichier sur disque ne change pas ; le remplacement du fichier (rename atomique) a lieu juste
- * avant le COMMIT. Un CBZ, trop gros pour être recopié, est prolongé sur place (`editCbz`). Fiche et fichier sont communs : la correction vaut pour tous les comptes qui voient le livre.
+ * avant le COMMIT (`replaceEpub`). Le fichier réécrit reçoit aussi l'identifiant Elzevir du livre. Un CBZ, trop gros pour être recopié, est prolongé sur place (`editCbz`). Fiche et fichier sont communs : la correction vaut pour tous les comptes qui voient le livre.
  */
 export async function editBook(ctx: EpubContext, ownerId: number, id: number, patch: BookPatch): Promise<BookRecord> {
   const findBook = (): BookRecord => ctx.books.requireEditable(ownerId, id);
   return serializeBook(findBook(), async () => {
     // Relu : la correction d'un autre compte a pu passer avant.
+    await settleEpubWrite(ctx, findBook().book_id);
     const book = findBook();
     const fields = mergeFields(book, patch);
     if (book.format === 'cbz') return editCbz(ctx, ownerId, book, fields);
@@ -104,7 +105,10 @@ export async function editBook(ctx: EpubContext, ownerId: number, id: number, pa
         const pkg = await readEpubPackage(archive);
         const opf = readOpfForEdit(pkg.opfXml, edits);
         changed = opf.changed;
-        if (changed) await rewriteArchive(archive, temp, new Map([[pkg.opfPath, Buffer.from(opf.xml, 'utf8')]]));
+        if (changed) {
+          const xml = rewriteOpf(pkg.opfXml, { ...edits, elzevirId: ctx.books.uuidOf(book.book_id) });
+          await rewriteArchive(archive, temp, new Map([[pkg.opfPath, Buffer.from(xml, 'utf8')]]));
+        }
       } finally {
         archive.close();
       }
@@ -118,7 +122,20 @@ export async function editBook(ctx: EpubContext, ownerId: number, id: number, pa
       }
       const partialMd5 = await partialMd5File(temp);
       const { size } = await stat(temp);
-      return ctx.books.updateWithNewHash(ownerId, id, fields, { hashMd5, partialMd5, size }, () => renameSync(temp, bookFile));
+      const version = { hashMd5, partialMd5, size };
+      return await replaceEpub(ctx, book, temp, version, fields, (commitFile) =>
+        ctx.books.updateWithNewHash(
+          ownerId,
+          id,
+          fields,
+          version,
+          () => {
+            ctx.books.endEpubWrite(book.book_id);
+            commitFile();
+          },
+          { marked: true },
+        ),
+      );
     } catch (error) {
       if (error instanceof EpubFormatError || error instanceof OpfError) throw new HttpError(422, msg('epub.invalid', { reason: error.text }));
       throw error;

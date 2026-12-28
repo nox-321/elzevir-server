@@ -23,8 +23,8 @@ export function rememberRemovals(db: Db, userId: number, bookIds: number[]): voi
   // `files` a toujours une ligne par livre visible : la version courante est connue de tous ceux qui le voient.
   db.prepare(`INSERT OR IGNORE INTO removals (user_id, book_id) SELECT DISTINCT user_id, book_id FROM (${files})`).run(params);
   db.prepare(
-    `INSERT OR IGNORE INTO removed_files (removal_id, hash_md5, partial_md5)
-     SELECT r.id, f.hash_md5, f.partial_md5 FROM (${files}) f JOIN removals r ON r.user_id = f.user_id AND r.book_id = f.book_id`,
+    `INSERT OR IGNORE INTO removed_files (removal_id, hash_md5, partial_md5, edition, same_text)
+     SELECT r.id, f.hash_md5, f.partial_md5, f.edition, f.same_text FROM (${files}) f JOIN removals r ON r.user_id = f.user_id AND r.book_id = f.book_id`,
   ).run(params);
 }
 
@@ -100,8 +100,8 @@ export function liftRemovals(db: Db, userId: number, bookId: number, hashes: str
     .all(userId, bookId, JSON.stringify(hashes));
   for (const { id } of lifted) {
     db.prepare(
-      `INSERT OR IGNORE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id)
-       SELECT r.user_id, f.hash_md5, f.partial_md5, ? FROM removals r JOIN removed_files f ON f.removal_id = r.id
+      `INSERT OR IGNORE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id, edition, same_text)
+       SELECT r.user_id, f.hash_md5, f.partial_md5, ?, f.edition, f.same_text FROM removals r JOIN removed_files f ON f.removal_id = r.id
         WHERE r.id = ? AND f.partial_md5 IS NOT NULL`,
     ).run(bookId, id);
     db.prepare('DELETE FROM removals WHERE id = ?').run(id);

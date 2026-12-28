@@ -6,6 +6,8 @@ export type Route =
   | { kind: 'highlights'; onlyBook: number | null }
   | { kind: 'statistics' }
   | { kind: 'trash' }
+  | { kind: 'corrections' }
+  | { kind: 'duplicates' }
   | { kind: 'settings'; pairing?: true }
   | { kind: 'module'; moduleId: string }
   | { kind: 'book'; bookId: number }
@@ -24,6 +26,8 @@ export function parseRoute(pathname: string, search: string): Route {
   if (pathname === '/highlights') return { kind: 'highlights', onlyBook: parseId(new URLSearchParams(search).get('book')) };
   if (pathname === '/statistics') return { kind: 'statistics' };
   if (pathname === '/trash') return { kind: 'trash' };
+  if (pathname === CORRECTIONS_PATH) return { kind: 'corrections' };
+  if (pathname === DUPLICATES_PATH) return { kind: 'duplicates' };
   if (pathname === '/settings') {
     return new URLSearchParams(search).get('open') === 'pairing' ? { kind: 'settings', pairing: true } : { kind: 'settings' };
   }
@@ -34,6 +38,12 @@ export function parseRoute(pathname: string, search: string): Route {
   if (bookId !== null) return { kind: (book?.[2] as 'edit' | 'enrich' | undefined) ?? 'book', bookId };
   return { kind: 'library', shelfId: parseId(new URLSearchParams(search).get('shelf')) };
 }
+
+/** Modifications faites sur les liseuses, à accepter ou à ignorer. */
+export const CORRECTIONS_PATH = '/corrections';
+
+/** Livres qui semblent être le même, à fusionner ou à garder séparés. */
+export const DUPLICATES_PATH = '/duplicates';
 
 /** Réglages, avec l'association d'une liseuse dépliée. */
 export const PAIRING_PATH = '/settings?open=pairing';
@@ -83,6 +93,10 @@ export function pageTitle(route: Route, moduleTitle?: string): string {
       return t('page.statistics');
     case 'trash':
       return t('page.trash');
+    case 'corrections':
+      return t('page.corrections');
+    case 'duplicates':
+      return t('page.duplicates');
     case 'settings':
       return t('page.settings');
     case 'module':

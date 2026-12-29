@@ -2,8 +2,9 @@ import type { Db } from '../db.js';
 import { normalizeIsbn } from '../epub/normalize.js';
 import { HttpError } from '../lib/errors.js';
 import { currentValues } from '../library/fields.js';
-import { foldText } from './annotations.js';
+import { foldText } from '../lib/fold.js';
 import { toBookRecord, type BookRecord, type BookRow, type BooksRepo, type BookStatus } from './books.js';
+import { HighlightsRepo } from './highlights.js';
 import { LIBRARY, NOW_MS, PRESENT, presentOn, recognizedFiles } from './library.js';
 import type { ComicLocator, WebLocator } from './progress.js';
 
@@ -30,6 +31,7 @@ interface Entry {
   status: BookStatus;
   status_source: string;
   finished_at: number | null;
+  read_on_site_at: number | null;
   next_volume_done: number;
   sync_enabled: number;
   open_since: number | null;
@@ -189,16 +191,28 @@ export class DuplicatesRepo {
     const viewers = this.viewers(from);
 
     // Ceux qui voyaient l'un doivent voir l'autre.
-    if (keep.can_share && other.shared && !keep.shared) this.books.setShared(userId, keepId, true);
+    if (keep.can_share) {
+      const [given, kept] = [this.books.shareOf(userId, id), this.books.shareOf(userId, keepId)];
+      if (given.length > 0) this.books.setShare(userId, keepId, given === 'all' || kept === 'all' ? 'all' : [...new Set([...kept, ...given])]);
+    }
     // Bibliothèque commune : ses détenteurs le deviennent de l'autre, pour ne rien perdre si chacun reprend la sienne.
-    this.db
-      .prepare(
+    const holders = this.db
+      .prepare<{ from: number; to: number }, number>(
         `UPDATE library_entries SET held_at = ${NOW_MS},
                 shared = (SELECT o.shared FROM library_entries o WHERE o.book_id = @from AND o.user_id = library_entries.user_id)
           WHERE book_id = @to AND held_at IS NULL AND (SELECT mode FROM library_mode) = 'shared'
-            AND user_id IN (SELECT user_id FROM library_entries WHERE book_id = @from AND held_at IS NOT NULL AND deleted_at IS NULL)`,
+            AND user_id IN (SELECT user_id FROM library_entries WHERE book_id = @from AND held_at IS NOT NULL AND deleted_at IS NULL)
+         RETURNING id`,
       )
-      .run({ from, to });
+      .pluck()
+      .all({ from, to });
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO entry_shares (entry_id, user_id)
+         SELECT k.id, s.user_id FROM library_entries k JOIN library_entries o ON o.user_id = k.user_id AND o.book_id = ?
+           JOIN entry_shares s ON s.entry_id = o.id WHERE k.id IN (SELECT value FROM json_each(?))`,
+      )
+      .run(from, JSON.stringify(holders));
     this.books.softDelete(userId, id);
 
     const [still, reached] = [this.viewers(from), this.viewers(to)];
@@ -222,6 +236,7 @@ export class DuplicatesRepo {
       this.combineEntries(viewer, from, to);
       this.combineShelves(viewer, from, to);
       this.combineWebProgress(viewer, from, to, sameText, keepPages);
+      new HighlightsRepo(this.db).move(viewer, from, to, sameText);
       this.combineProposals(viewer, from, to);
     }
   }
@@ -249,8 +264,8 @@ export class DuplicatesRepo {
     this.db.prepare('UPDATE library_entries SET status = ?, status_source = ? WHERE id = ?').run(status, source, keep.id);
     // À part : `entries_finished` date de maintenant un livre qui devient terminé.
     this.db
-      .prepare('UPDATE library_entries SET finished_at = ?, next_volume_done = ?, sent_at = ? WHERE id = ?')
-      .run(finishedAt, Math.max(keep.next_volume_done, other.next_volume_done), latest(keep.sent_at, other.sent_at), keep.id);
+      .prepare('UPDATE library_entries SET finished_at = ?, read_on_site_at = ?, next_volume_done = ?, sent_at = ? WHERE id = ?')
+      .run(finishedAt, status === 'read' ? latest(keep.read_on_site_at, other.read_on_site_at) : null, Math.max(keep.next_volume_done, other.next_volume_done), latest(keep.sent_at, other.sent_at), keep.id);
 
     const rated = keep.rating === null || (other.rating !== null && (other.rating_at ?? 0) > (keep.rating_at ?? 0)) ? other : keep;
     this.db

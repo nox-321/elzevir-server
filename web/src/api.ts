@@ -19,6 +19,12 @@ export interface AccountSettings {
   time_format: TimeFormat;
   /** Marque à envoyer le tome suivant d'un livre terminé. */
   auto_next_volume: boolean;
+  /** Les surlignages du lecteur web vont sur les liseuses. */
+  highlights_to_device: boolean;
+  /** Les étagères deviennent des collections sur les liseuses. */
+  shelves_to_device: boolean;
+  /** « Lu » et la note donnés sur le site vont sur les liseuses. */
+  marks_to_device: boolean;
 }
 
 export interface UserSession extends AccountSettings {
@@ -148,6 +154,44 @@ export interface ShelfSummary {
   name: string;
   position: number;
   book_count: number;
+  /** Étagère automatique ; `null` : rangée à la main. */
+  rule: ShelfRule | null;
+}
+
+/** Critères d'une étagère automatique : tous comptent ; une seule des étiquettes suffit. */
+export interface ShelfRule {
+  tags?: string[];
+  author?: string;
+  series?: string;
+  language?: string;
+  status?: BookStatus;
+  format?: BookFormat;
+  /** Note au moins égale. */
+  rating?: number;
+}
+
+export interface TagSummary {
+  tag: string;
+  count: number;
+}
+
+/** Correction commune à plusieurs livres ; une clé absente laisse la valeur de chacun. */
+export interface BulkChanges {
+  authors?: string[];
+  series?: string | null;
+  language?: string | null;
+  add_tags?: string[];
+  remove_tags?: string[];
+}
+
+/** Correction de plusieurs livres, faite par le serveur en tâche de fond. Dates en secondes (epoch). */
+export interface BulkEdit {
+  state: 'running' | 'stopped' | 'interrupted' | 'space' | 'error' | 'done';
+  total: number;
+  processed: number;
+  /** En pause, le temps d'une sauvegarde du serveur. */
+  waiting: boolean;
+  issues: Array<{ id: number; title: string; reason: 'databaseOnly' | 'forbidden' | 'damaged' | 'missing' | 'error' }>;
 }
 
 export interface SeriesSummary {
@@ -168,6 +212,15 @@ export interface TrashBook {
   purge_at: string;
 }
 
+/** Partage d'un livre : avec tous les comptes, ou avec ceux-ci ; liste vide, avec personne. */
+export type Share = 'all' | readonly number[];
+
+/** Compte avec qui l'on peut partager. */
+export interface ShareAccount {
+  id: number;
+  username: string;
+}
+
 export interface Book {
   id: number;
   title: string;
@@ -180,6 +233,8 @@ export interface Book {
   publisher: string | null;
   published_date: string | null;
   description: string | null;
+  /** Genres et étiquettes. */
+  tags: string[];
   file_hash_md5: string;
   file_size: number;
   format: BookFormat;
@@ -196,8 +251,9 @@ export interface Book {
   deleted_at: string | null;
   added_at: string;
   updated_at: string;
-  /** Partagé par ce compte avec tous les autres. */
+  /** Partagé par ce compte, avec tous les autres ou avec `shared_with` comptes choisis (0 : tous). */
   shared: boolean;
+  shared_with: number;
   /** Visible aussi grâce à un autre compte. */
   shared_elsewhere: boolean;
   /** Droits de ce compte, contrôlés par le serveur. */
@@ -209,9 +265,9 @@ export interface Book {
   rating: number | null;
 }
 
-/** Passage surligné ou note, venus d'une liseuse. */
+/** Passage surligné ou note, venus d'une liseuse ou du lecteur web. */
 export interface Highlight {
-  id: number;
+  id: string;
   book_id: number;
   /** `null` pour une note posée sur une page. */
   text: string | null;
@@ -220,6 +276,26 @@ export interface Highlight {
   page: string | null;
   /** `AAAA-MM-JJ HH:MM:SS`, à l'heure de la liseuse. */
   created_at: string | null;
+  source: 'site' | 'device';
+  /** Couleur et trait de KOReader. */
+  color: string | null;
+  drawer: string | null;
+  can_edit: boolean;
+}
+
+/** Surlignage avec de quoi le retrouver dans le livre. */
+export interface PlacedHighlight extends Highlight {
+  cfi: string | null;
+  pos0: string | null;
+  pos1: string | null;
+}
+
+export interface NewHighlight extends Pick<PlacedHighlight, 'pos0' | 'pos1' | 'note' | 'chapter'> {
+  cfi: string;
+  section: number;
+  fraction: number;
+  text: string;
+  color: string;
 }
 
 export interface HighlightList {
@@ -430,6 +506,7 @@ export interface BookListParams {
   perPage?: number;
   status?: BookStatus;
   series?: string;
+  tag?: string;
   shelf_id?: number;
   q?: string;
   share?: ShareFilter;
@@ -449,6 +526,7 @@ export interface BookPatch {
   publisher?: string | null;
   published_date?: string | null;
   description?: string | null;
+  tags?: string[];
 }
 
 /** Position dans l'EPUB : `cfi` est exact, `href` et `progression` (dans ce fichier) servent de repli. */
@@ -456,6 +534,19 @@ export interface WebLocator {
   href: string;
   progression: number;
   cfi: string;
+  /** Même endroit, dit autrement pour la liseuse. */
+  device?: DeviceAnchor | null;
+}
+
+/** Repère que KOReader sait retrouver. Contrat : `docs/COMPANION.md`, « Resuming an EPUB ». */
+export interface DeviceAnchor {
+  /** Position de KOReader ; `null` si la conversion n'est pas certaine. */
+  xpointer: string | null;
+  /** Début de la page, tel qu'il est dans le livre. */
+  text: string;
+  /** Numéro du fichier dans le fil de lecture, à partir de 1, et part de ce fichier. */
+  fragment: number;
+  fragment_progress: number;
 }
 
 /** Position dans une bande dessinée ; `page` commence à 1. */
@@ -473,7 +564,8 @@ export interface ReadingPosition {
 /** Dernières positions connues ; `updated_at` est un epoch en secondes. */
 export interface ReadingState {
   web: (ReadingPosition & { updated_at: number }) | null;
-  device: BookProgress | null;
+  /** `progress` : position de KOReader ; `text` : début de la page, s'il l'a envoyé. */
+  device: (BookProgress & { progress: string; text: string | null }) | null;
 }
 
 export interface ComicState {
@@ -640,6 +732,23 @@ async function requestBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   throw parseError(response.status, await response.text());
 }
 
+let isReachable = true;
+const reachabilityListeners = new Set<() => void>();
+
+function setReachable(value: boolean): void {
+  if (value === isReachable) return;
+  isReachable = value;
+  reachabilityListeners.forEach((listener) => listener());
+}
+
+/** Faux depuis qu'une requête est restée sans réponse ; vrai à la suivante qui en a une. */
+export const isServerReachable = (): boolean => isReachable;
+
+export function subscribeToServer(listener: () => void): () => void {
+  reachabilityListeners.add(listener);
+  return () => reachabilityListeners.delete(listener);
+}
+
 async function requestJson<T>(url: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<T> {
   let response: Response;
   try {
@@ -648,7 +757,9 @@ async function requestJson<T>(url: string, init: RequestInit & { headers?: Recor
       ...init,
       headers: { ...init.headers, ...languageHeader() },
     });
+    setReachable(true);
   } catch {
+    setReachable(false);
     throw new ApiError(0, t('error.network'));
   }
   if (!response.ok) {
@@ -837,6 +948,7 @@ export const api = {
     if (params.perPage !== undefined) query.set('perPage', String(params.perPage));
     if (params.status) query.set('status', params.status);
     if (params.series) query.set('series', params.series);
+    if (params.tag) query.set('tag', params.tag);
     if (params.shelf_id !== undefined) query.set('shelf_id', String(params.shelf_id));
     if (params.q && params.q.trim() !== '') query.set('q', params.q.trim());
     if (params.share) query.set('share', params.share);
@@ -846,6 +958,36 @@ export const api = {
     if (params.sort) query.set('sort', params.sort);
     const suffix = query.toString();
     return requestJson<BookListResponse>(suffix ? `/api/books?${suffix}` : '/api/books');
+  },
+
+  listTags(): Promise<TagSummary[]> {
+    return requestJson<TagSummary[]>('/api/books/tags');
+  },
+
+  getBulkEdit(): Promise<{ edit: BulkEdit | null }> {
+    return requestJson<{ edit: BulkEdit | null }>('/api/bulk-edit');
+  },
+
+  startBulkEdit(ids: number[], changes: BulkChanges): Promise<{ edit: BulkEdit | null }> {
+    return requestJson<{ edit: BulkEdit | null }>('/api/bulk-edit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, changes }),
+    });
+  },
+
+  /** Reprend où elle en était ; terminée, réessaie les livres en échec. */
+  resumeBulkEdit(): Promise<{ edit: BulkEdit | null }> {
+    return requestJson<{ edit: BulkEdit | null }>('/api/bulk-edit/resume', { method: 'POST' });
+  },
+
+  stopBulkEdit(): Promise<{ edit: BulkEdit | null }> {
+    return requestJson<{ edit: BulkEdit | null }>('/api/bulk-edit/stop', { method: 'POST' });
+  },
+
+  /** Oublie la correction, ou son bilan ; les livres déjà corrigés le restent. */
+  forgetBulkEdit(): Promise<void> {
+    return requestJson<void>('/api/bulk-edit', { method: 'DELETE' });
   },
 
   listSeries(): Promise<SeriesSummary[]> {
@@ -975,12 +1117,12 @@ export const api = {
     return requestJson<ReadingState>(`/api/books/${id}/progress`);
   },
 
-  /** `keepalive` : la requête survit à la fermeture de la page. */
-  async saveReadingPosition(id: number, position: ReadingPosition | { locator: ComicLocator }, keepalive: boolean): Promise<void> {
-    await requestJson(`/api/books/${id}/progress`, {
+  /** `keepalive` : la requête survit à la fermeture de la page. `age` : secondes écoulées depuis que la position a été prise. */
+  saveReadingPosition(id: number, position: ReadingPosition | { locator: ComicLocator }, keepalive: boolean, age: number): Promise<{ updated_at: number }> {
+    return requestJson<{ updated_at: number }>(`/api/books/${id}/progress`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(position),
+      body: JSON.stringify(age > 0 ? { ...position, age } : position),
       keepalive,
     });
   },
@@ -1007,11 +1149,20 @@ export const api = {
     });
   },
 
-  updateBookSharing(id: number, shared: boolean): Promise<Book> {
+  listShareAccounts(): Promise<ShareAccount[]> {
+    return requestJson<ShareAccount[]>('/api/share-accounts');
+  },
+
+  async getBookShare(id: number): Promise<Share> {
+    const { shared, users } = await requestJson<{ shared: boolean; users: number[] }>(`/api/books/${id}/share`);
+    return shared && users.length === 0 ? 'all' : users;
+  },
+
+  updateBookSharing(id: number, share: Share): Promise<Book> {
     return requestJson<Book>(`/api/books/${id}/share`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ shared }),
+      body: JSON.stringify(share !== 'all' && share.length > 0 ? { users: share } : { shared: share === 'all' }),
     });
   },
 
@@ -1027,15 +1178,15 @@ export const api = {
     return requestJson<ShelfSummary[]>('/api/shelves');
   },
 
-  createShelf(name: string): Promise<ShelfSummary> {
+  createShelf(name: string, rule: ShelfRule | null = null): Promise<ShelfSummary> {
     return requestJson<ShelfSummary>('/api/shelves', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, rule }),
     });
   },
 
-  updateShelf(id: number, patch: { name?: string; position?: number }): Promise<ShelfSummary> {
+  updateShelf(id: number, patch: { name?: string; position?: number; rule?: ShelfRule }): Promise<ShelfSummary> {
     return requestJson<ShelfSummary>(`/api/shelves/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1169,6 +1320,30 @@ export const api = {
     if (offset) query.set('offset', String(offset));
     if (limit !== undefined) query.set('limit', String(limit));
     return requestJson<HighlightList>(`/api/annotations?${query.toString()}`);
+  },
+
+  /** Surlignages d'un livre, dans l'ordre du texte. */
+  async bookHighlights(book: number): Promise<PlacedHighlight[]> {
+    return (await requestJson<{ items: PlacedHighlight[] }>(`/api/books/${book}/highlights`)).items;
+  },
+
+  addHighlight(book: number, highlight: NewHighlight): Promise<PlacedHighlight> {
+    return requestJson<PlacedHighlight>(`/api/books/${book}/highlights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(highlight),
+    });
+  },
+
+  async updateHighlight(book: number, id: string, values: { note?: string | null; color?: string }): Promise<PlacedHighlight[]> {
+    const url = `/api/books/${book}/highlights/${encodeURIComponent(id)}`;
+    return (
+      await requestJson<{ items: PlacedHighlight[] }>(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })
+    ).items;
+  },
+
+  async deleteHighlight(book: number, id: string): Promise<PlacedHighlight[]> {
+    return (await requestJson<{ items: PlacedHighlight[] }>(`/api/books/${book}/highlights/${encodeURIComponent(id)}`, { method: 'DELETE' })).items;
   },
 
   /** Fichier Markdown des citations affichées. */

@@ -1,4 +1,4 @@
-import type { BookStatus } from './api';
+import type { BookStatus, ShelfRule } from './api';
 import { getDateFormat, getTimeFormat, type DateFormat, type TimeFormat } from './dateFormats';
 import { getLanguage, t } from './i18n/language';
 import { parseDay } from './readingCalendar';
@@ -175,4 +175,18 @@ export function formatStatus(status: BookStatus, progress: { percentage: number 
 /** « 1 livre », « 3 livres ». */
 export function formatBookCount(count: number): string {
   return t('format.bookCount', { count });
+}
+
+/** « Automatique : Mer ou Océan, Terminé » */
+export function formatShelfRule({ tags, author, series, language, status, format, rating }: ShelfRule): string {
+  const criteria = [
+    tags?.join(` ${t('shelves.ruleOr')} `),
+    author,
+    series,
+    language && formatLanguage(language),
+    status && t(`status.${status}`),
+    format && t(`format.${format}`),
+    rating && t('shelves.ruleRatingFrom', { count: rating }),
+  ];
+  return t('shelves.ruleSummary', { criteria: criteria.filter(Boolean).join(', ') });
 }

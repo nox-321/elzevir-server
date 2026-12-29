@@ -10,6 +10,7 @@ import { rewriteArchive, tagArchive } from './archive.js';
 import { md5File, partialMd5File } from './hash.js';
 import { computeSortTitle } from './normalize.js';
 import { OpfError, readOpfForEdit, rewriteOpf } from './opf.js';
+import { learnTags } from './read-tags.js';
 import { replaceEpub, settleEpubWrite } from './replace.js';
 import type { Author, EpubContext, OpfEdits } from './types.js';
 import { EpubFormatError, ZipArchive, readEpubPackage } from './unzip.js';
@@ -25,6 +26,7 @@ export interface BookPatch {
   publisher?: string | null;
   published_date?: string | null;
   description?: string | null;
+  tags?: string[];
 }
 
 const queues = new Map<number, Promise<void>>();
@@ -62,6 +64,7 @@ function mergeFields(book: BookRecord, patch: BookPatch): BookFields {
     publisher: patch.publisher !== undefined ? patch.publisher : book.publisher,
     published_date: patch.published_date !== undefined ? patch.published_date : book.published_date,
     description: patch.description !== undefined ? patch.description : book.description,
+    tags: patch.tags ?? book.tags ?? null,
   };
 }
 
@@ -74,6 +77,7 @@ function buildEdits(patch: BookPatch, fields: BookFields): OpfEdits {
   if (patch.publisher !== undefined) edits.publisher = fields.publisher;
   if (patch.published_date !== undefined) edits.publishedDate = fields.published_date;
   if (patch.description !== undefined) edits.description = fields.description;
+  if (patch.tags !== undefined) edits.tags = patch.tags;
   if (patch.series !== undefined || patch.series_index !== undefined) {
     edits.series = fields.series === null ? null : { name: fields.series, index: fields.series_index };
   }
@@ -84,14 +88,17 @@ function buildEdits(patch: BookPatch, fields: BookFields): OpfEdits {
  * Édition des métadonnées : réécrit l'OPF du fichier courant, produit une nouvelle archive, calcule le nouveau MD5,
  * puis — dans une seule transaction — met à jour la fiche, passe l'ancien hash en alias (`is_current = 0`) et enregistre
  * le nouveau, ou rend courant celui d'une ancienne version si l'on y revient. Le nom du fichier sur disque ne change pas ; le remplacement du fichier (rename atomique) a lieu juste
- * avant le COMMIT (`replaceEpub`). Le fichier réécrit reçoit aussi l'identifiant Elzevir du livre. Un CBZ, trop gros pour être recopié, est prolongé sur place (`editCbz`). Fiche et fichier sont communs : la correction vaut pour tous les comptes qui voient le livre.
+ * avant le COMMIT (`replaceEpub`). `change` peut être calculé d'après la fiche, relue juste avant. Le fichier réécrit reçoit aussi l'identifiant Elzevir du livre. Un CBZ, trop gros pour être recopié, est prolongé sur place (`editCbz`). Fiche et fichier sont communs : la correction vaut pour tous les comptes qui voient le livre.
  */
-export async function editBook(ctx: EpubContext, ownerId: number, id: number, patch: BookPatch): Promise<BookRecord> {
+export async function editBook(ctx: EpubContext, ownerId: number, id: number, change: BookPatch | ((book: BookRecord) => BookPatch)): Promise<BookRecord> {
   const findBook = (): BookRecord => ctx.books.requireEditable(ownerId, id);
   return serializeBook(findBook(), async () => {
     // Relu : la correction d'un autre compte a pu passer avant.
     await settleEpubWrite(ctx, findBook().book_id);
+    // Un fichier illisible est refusé plus bas ; ses étiquettes restent alors inconnues.
+    await learnTags(ctx, findBook().book_id).catch(() => undefined);
     const book = findBook();
+    const patch = typeof change === 'function' ? change(book) : change;
     const fields = mergeFields(book, patch);
     if (book.format === 'cbz') return editCbz(ctx, ownerId, book, fields);
     const edits = buildEdits(patch, fields);

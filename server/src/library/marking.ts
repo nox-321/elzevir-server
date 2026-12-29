@@ -6,7 +6,7 @@ import { settleEpubWrite } from '../epub/replace.js';
 import type { EpubContext } from '../epub/types.js';
 import { HttpError } from '../lib/errors.js';
 import type { MarkingCounts, MarkingIssue, MarkingReason, MarkingRepo, MarkingRun, MarkingState } from '../repos/marking.js';
-import { MARGIN_BYTES, freeBytes as readFreeBytes } from '../server-backup/space.js';
+import { MARGIN_BYTES, NoSpaceError, freeBytes as readFreeBytes, isFull } from '../server-backup/space.js';
 
 const MAX_ISSUES = 200;
 const WAIT_MS = 1_000;
@@ -26,11 +26,6 @@ export interface LibraryMarkingDeps {
   freeBytes?: (folder: string) => Promise<number>;
   waitMs?: number;
 }
-
-class NoSpaceError extends Error {}
-
-const isFull = (error: unknown): boolean =>
-  error instanceof NoSpaceError || ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((error as NodeJS.ErrnoException).code ?? '');
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 

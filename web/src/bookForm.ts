@@ -16,6 +16,7 @@ export interface BookForm {
   publisher: string;
   publishedDate: string;
   description: string;
+  tags: string[];
 }
 
 export function toBookForm(book: Book): BookForm {
@@ -29,6 +30,7 @@ export function toBookForm(book: Book): BookForm {
     publisher: book.publisher ?? '',
     publishedDate: book.published_date ?? '',
     description: book.description ?? '',
+    tags: book.tags,
   };
 }
 
@@ -60,6 +62,7 @@ export function parseBookForm(form: BookForm): BookFormResult {
       publisher: form.publisher.trim() || null,
       published_date: form.publishedDate.trim() || null,
       description: form.description.trim() || null,
+      tags: form.tags,
     },
   };
 }

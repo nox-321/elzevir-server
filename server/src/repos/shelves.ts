@@ -1,13 +1,17 @@
 import type { Db } from '../db.js';
 import { HttpError } from '../lib/errors.js';
 import { toBookRecord, type BookRecord, type BookRow } from './books.js';
+import { deviceFiles } from './device-files.js';
 import { LIBRARY } from './library.js';
+import { SHELF_ORDER, SHELVED, shelved, type ShelfRule } from './shelved.js';
 
 export interface ShelfSummary {
   id: number;
   name: string;
   position: number;
   book_count: number;
+  /** Étagère automatique ; `null` : rangée à la main. */
+  rule: ShelfRule | null;
 }
 
 export interface BookShelfRef {
@@ -18,16 +22,27 @@ export interface BookShelfRef {
 export interface ShelfPatch {
   name?: string;
   position?: number;
+  /** Pour une étagère automatique seulement. */
+  rule?: ShelfRule;
 }
 
-const SHELF_QUERY = `SELECT s.id, s.name, s.position,
-       (SELECT COUNT(*) FROM shelf_books sb JOIN ${LIBRARY} b ON b.book_id = sb.book_id
+type ShelfRow = Omit<ShelfSummary, 'rule'> & { rule: string | null };
+
+const toShelf = ({ rule, ...shelf }: ShelfRow): ShelfSummary => ({ ...shelf, rule: rule === null ? null : (JSON.parse(rule) as ShelfRule) });
+
+/** On ne range rien à la main dans une étagère automatique. */
+function requireManual({ rule }: { rule: string | null }): void {
+  if (rule !== null) throw new HttpError(409, 'shelf.automatic');
+}
+
+const SHELF_QUERY = `SELECT s.id, s.name, s.position, s.rule,
+       (SELECT COUNT(*) FROM ${SHELVED} sb JOIN ${LIBRARY} b ON b.book_id = sb.book_id
          WHERE sb.shelf_id = s.id AND b.user_id = s.user_id AND b.deleted_at IS NULL) AS book_count
   FROM shelves s`;
 
 /**
  * Accès aux étagères. **Toutes** les méthodes exigent `ownerId` et filtrent dessus :
- * aucune étagère commune, cloisonnement strict entre comptes. On peut ranger tout livre visible. Les livres sont désignés par leur entrée de bibliothèque ;
+ * aucune étagère commune, cloisonnement strict entre comptes. On peut ranger tout livre visible, sauf dans une étagère automatique. Les livres sont désignés par leur entrée de bibliothèque ;
  * `shelf_books` range le livre commun.
  */
 export class ShelvesRepo {
@@ -35,21 +50,21 @@ export class ShelvesRepo {
 
   list(ownerId: number): ShelfSummary[] {
     return this.db
-      .prepare<[number], ShelfSummary>(
+      .prepare<[number], ShelfRow>(
         `${SHELF_QUERY}
           WHERE s.user_id = ?
           ORDER BY s.position ASC, s.id ASC`,
       )
-      .all(ownerId);
+      .all(ownerId)
+      .map(toShelf);
   }
 
   findById(ownerId: number, id: number): ShelfSummary | undefined {
-    return this.db
-      .prepare<[number, number], ShelfSummary>(`${SHELF_QUERY} WHERE s.id = ? AND s.user_id = ?`)
-      .get(id, ownerId);
+    const row = this.db.prepare<[number, number], ShelfRow>(`${SHELF_QUERY} WHERE s.id = ? AND s.user_id = ?`).get(id, ownerId);
+    return row && toShelf(row);
   }
 
-  create(ownerId: number, name: string): ShelfSummary {
+  create(ownerId: number, name: string, rule: ShelfRule | null = null): ShelfSummary {
     const insert = this.db.transaction((): number => {
       const clash = this.db
         .prepare<[number, string], { id: number }>(
@@ -66,8 +81,8 @@ export class ShelvesRepo {
       const position = posRow?.next_pos ?? 0;
 
       const result = this.db
-        .prepare('INSERT INTO shelves (user_id, name, position) VALUES (?, ?, ?)')
-        .run(ownerId, name, position);
+        .prepare('INSERT INTO shelves (user_id, name, position, rule) VALUES (?, ?, ?, ?)')
+        .run(ownerId, name, position, rule && JSON.stringify(rule));
       return Number(result.lastInsertRowid);
     });
 
@@ -80,11 +95,12 @@ export class ShelvesRepo {
   update(ownerId: number, id: number, patch: ShelfPatch): ShelfSummary | undefined {
     const run = this.db.transaction((): boolean => {
       const existing = this.db
-        .prepare<[number, number], { id: number; name: string; position: number }>(
-          'SELECT id, name, position FROM shelves WHERE id = ? AND user_id = ?',
+        .prepare<[number, number], { id: number; name: string; position: number; rule: string | null }>(
+          'SELECT id, name, position, rule FROM shelves WHERE id = ? AND user_id = ?',
         )
         .get(id, ownerId);
       if (!existing) return false;
+      if (patch.rule && existing.rule === null) throw new HttpError(409, 'shelf.manual');
 
       if (patch.name !== undefined) {
         const clash = this.db
@@ -98,8 +114,8 @@ export class ShelvesRepo {
       const nextName = patch.name ?? existing.name;
       const nextPosition = patch.position ?? existing.position;
       this.db
-        .prepare('UPDATE shelves SET name = ?, position = ? WHERE id = ? AND user_id = ?')
-        .run(nextName, nextPosition, id, ownerId);
+        .prepare('UPDATE shelves SET name = ?, position = ?, rule = ? WHERE id = ? AND user_id = ?')
+        .run(nextName, nextPosition, patch.rule ? JSON.stringify(patch.rule) : existing.rule, id, ownerId);
       return true;
     });
 
@@ -113,7 +129,29 @@ export class ShelvesRepo {
     return result.changes > 0;
   }
 
-  /** Livres non supprimés de l'étagère, triés par `shelf_books.position`. Retourne `undefined` si l'étagère est hors périmètre. */
+  /** Étagères dans l'ordre du site, avec les livres de chacune que cette liseuse a. */
+  onDevice(ownerId: number, deviceId: string): Array<{ id: number; name: string; books: Array<{ files: string[] }> }> {
+    const files = deviceFiles(this.db, ownerId, deviceId);
+    const found = new Map(
+      this.db
+        .prepare<[number], { id: number; name: string }>('SELECT id, name FROM shelves WHERE user_id = ? ORDER BY position, id')
+        .all(ownerId)
+        .map(({ id, name }) => [id, { id, name, books: [] as Array<{ files: string[] }> }]),
+    );
+    const rows = this.db
+      .prepare<{ ownerId: number; books: string }, { shelf_id: number; book_id: number }>(
+        `SELECT s.id AS shelf_id, sb.book_id
+           FROM shelves s JOIN ${shelved('b.book_id IN (SELECT value FROM json_each(@books))')} sb ON sb.shelf_id = s.id
+           JOIN ${LIBRARY} b ON b.book_id = sb.book_id AND b.user_id = s.user_id AND b.deleted_at IS NULL
+          WHERE s.user_id = @ownerId AND sb.book_id IN (SELECT value FROM json_each(@books))
+          ORDER BY s.id, ${SHELF_ORDER}`,
+      )
+      .all({ ownerId, books: JSON.stringify([...files.keys()]) });
+    for (const { shelf_id: shelf, book_id: book } of rows) found.get(shelf)?.books.push({ files: files.get(book)! });
+    return [...found.values()];
+  }
+
+  /** Livres non supprimés de l'étagère, triés par `SHELF_ORDER`. Retourne `undefined` si l'étagère est hors périmètre. */
   listBooks(ownerId: number, shelfId: number): BookRecord[] | undefined {
     const shelf = this.db
       .prepare<[number, number], { id: number }>('SELECT id FROM shelves WHERE id = ? AND user_id = ?')
@@ -123,10 +161,10 @@ export class ShelvesRepo {
     const rows = this.db
       .prepare<[number, number], BookRow>(
         `SELECT b.*
-           FROM shelf_books sb
+           FROM ${SHELVED} sb
            JOIN ${LIBRARY} b ON b.book_id = sb.book_id
           WHERE sb.shelf_id = ? AND b.user_id = ? AND b.deleted_at IS NULL
-          ORDER BY sb.position ASC, b.id ASC`,
+          ORDER BY ${SHELF_ORDER}`,
       )
       .all(shelfId, ownerId);
     return rows.map(toBookRecord);
@@ -136,9 +174,10 @@ export class ShelvesRepo {
   addBook(ownerId: number, shelfId: number, bookId: number): boolean {
     const run = this.db.transaction((): boolean => {
       const shelf = this.db
-        .prepare<[number, number], { id: number }>('SELECT id FROM shelves WHERE id = ? AND user_id = ?')
+        .prepare<[number, number], { rule: string | null }>('SELECT rule FROM shelves WHERE id = ? AND user_id = ?')
         .get(shelfId, ownerId);
       if (!shelf) return false;
+      requireManual(shelf);
 
       const book = this.db
         .prepare<[number, number], { book_id: number }>(
@@ -172,9 +211,10 @@ export class ShelvesRepo {
   /** Retire un livre d'une étagère (idempotent sur le lien). Retourne `false` si l'étagère est hors périmètre. */
   removeBook(ownerId: number, shelfId: number, bookId: number): boolean {
     const shelf = this.db
-      .prepare<[number, number], { id: number }>('SELECT id FROM shelves WHERE id = ? AND user_id = ?')
+      .prepare<[number, number], { rule: string | null }>('SELECT rule FROM shelves WHERE id = ? AND user_id = ?')
       .get(shelfId, ownerId);
     if (!shelf) return false;
+    requireManual(shelf);
 
     this.db
       .prepare(`DELETE FROM shelf_books WHERE shelf_id = ? AND book_id = (SELECT book_id FROM ${LIBRARY} WHERE id = ? AND user_id = ?)`)
@@ -186,9 +226,10 @@ export class ShelvesRepo {
   reorderBooks(ownerId: number, shelfId: number, bookIds: number[]): 'not_found' | 'invalid_books' | 'ok' {
     const run = this.db.transaction((): 'not_found' | 'invalid_books' | 'ok' => {
       const shelf = this.db
-        .prepare<[number, number], { id: number }>('SELECT id FROM shelves WHERE id = ? AND user_id = ?')
+        .prepare<[number, number], { rule: string | null }>('SELECT rule FROM shelves WHERE id = ? AND user_id = ?')
         .get(shelfId, ownerId);
       if (!shelf) return 'not_found';
+      requireManual(shelf);
 
       const currentRows = this.db
         .prepare<[number, number], { id: number | null; book_id: number }>(
@@ -231,13 +272,13 @@ export class ShelvesRepo {
     const rows = this.db
       .prepare<Array<number>, { entry_id: number; id: number; name: string }>(
         `SELECT b.id AS entry_id, s.id, s.name
-           FROM shelf_books sb
+           FROM ${shelved(`b.id IN (${placeholders})`)} sb
            JOIN shelves s ON s.id = sb.shelf_id
            JOIN ${LIBRARY} b ON b.book_id = sb.book_id AND b.user_id = s.user_id
           WHERE s.user_id = ? AND b.id IN (${placeholders})
           ORDER BY s.position ASC, s.id ASC`,
       )
-      .all(ownerId, ...bookIds);
+      .all(...bookIds, ownerId, ...bookIds);
 
     for (const row of rows) {
       const list = map.get(row.entry_id);

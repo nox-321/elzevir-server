@@ -8,8 +8,14 @@ import { BookError } from './status';
 /** Les Workers de zip.js sont des `blob:` : la politique de sécurité les refuse, et ils sont inutiles ici. */
 configure({ useWebWorkers: false });
 
+export interface OpenedBook {
+  book: EPUB;
+  /** Texte d'un fichier de l'EPUB, tel quel. À ne jamais afficher. */
+  readText: (name: string) => Promise<string | null>;
+}
+
 /** Ouvre l'EPUB et branche le nettoyage sur tout ce qui en sortira. */
-export async function openBook(file: Blob): Promise<EPUB> {
+export async function openBook(file: Blob): Promise<OpenedBook> {
   // Object.groupBy (Chrome 117, Firefox 119, Safari 17.4) est ce que foliate-js demande de plus récent.
   if (!('groupBy' in Object)) {
     throw new BookError(t('reader.oldBrowser'));
@@ -38,7 +44,7 @@ export async function openBook(file: Blob): Promise<EPUB> {
     ...(crypto.subtle ? {} : { sha1: async () => new Uint8Array(20) }),
   }).init();
   protectBook(book);
-  return book;
+  return { book, readText: loadText };
 }
 
 function protectBook(book: EPUB): void {

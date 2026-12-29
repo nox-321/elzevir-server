@@ -10,22 +10,28 @@ import {
   type DeviceFilter,
   type ListedBook,
   type RatingFilter,
+  type BulkChanges,
   type SeriesSummary,
+  type Share,
   type ShareFilter,
   type ShelfSummary,
+  type TagSummary,
 } from '../api';
 import { CountLink } from '../components/CountLink';
 import { AddBooksPanel } from '../components/AddBooksPanel';
 import { BookCard, menuTriggerId, type ViewMode } from '../components/BookCard';
+import { BulkEditStatus } from '../components/BulkEditStatus';
 import { DEVICE_PILLS, FilterPanel, Pill, STATUS_PILLS } from '../components/FilterPanel';
 import { BackIcon, CloseIcon, FilterIcon, PlusIcon, SearchIcon, SelectIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
 import { SeriesGaps } from '../components/SeriesGaps';
 import { SelectionBar } from '../components/SelectionBar';
+import { ShareDialog } from '../components/ShareDialog';
 import { ViewToggle } from '../components/ViewToggle';
 import { focusById } from '../focus';
 import { useTranslate } from '../i18n/useTranslate';
 import type { LibraryPanel } from '../layers';
+import { shareMessage, unshareConsequence } from '../sharing';
 import {
   bulkMessage,
   concernedBooks,
@@ -132,10 +138,12 @@ export function LibraryScreen({
   const [hasDevice, setHasDevice] = useState(true);
   const [sending, setSending] = useState<SendOptions>(NO_SEND_OPTIONS);
   const [seriesFilter, setSeriesFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
 
   const [seriesList, setSeriesList] = useState<SeriesSummary[]>([]);
+  const [tags, setTags] = useState<TagSummary[]>([]);
   const [shelves, setShelves] = useState<ShelfSummary[]>([]);
   const [facetsLoaded, setFacetsLoaded] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(readSavedView);
@@ -145,10 +153,13 @@ export function LibraryScreen({
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
   /** Livre dont le menu des liseuses est ouvert. */
   const [sendMenuId, setSendMenuId] = useState<number | null>(null);
+  const [sharingBook, setSharingBook] = useState<ListedBook | null>(null);
 
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [running, setRunning] = useState<{ processed: number; total: number } | null>(null);
   const [failure, setFailure] = useState<ReactNode>(null);
+  /** Compte les corrections de plusieurs livres lancées d'ici. */
+  const [bulkEdits, setBulkEdits] = useState(0);
   // Sortie de la sélection, quel que soit le chemin (bouton, Échap, retour arrière).
   if (!selecting && (selection.size > 0 || failure)) {
     setSelection(EMPTY_SELECTION);
@@ -160,8 +171,9 @@ export function LibraryScreen({
 
   const loadFacets = useCallback(async () => {
     try {
-      const [nextSeries, nextShelves] = await Promise.all([api.listSeries(), api.listShelves()]);
+      const [nextSeries, nextTags, nextShelves] = await Promise.all([api.listSeries(), api.listTags(), api.listShelves()]);
       setSeriesList(nextSeries);
+      setTags(nextTags);
       setShelves(nextShelves);
       setFacetsLoaded(true);
     } catch (err) {
@@ -177,6 +189,7 @@ export function LibraryScreen({
     const filters = {
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(seriesFilter ? { series: seriesFilter } : {}),
+      ...(tagFilter ? { tag: tagFilter } : {}),
       ...(shelfId !== null ? { shelf_id: shelfId } : {}),
       ...(activeQuery ? { q: activeQuery } : {}),
       ...(shareFilter ? { share: shareFilter } : {}),
@@ -204,7 +217,7 @@ export function LibraryScreen({
     } finally {
       if (loadId === lastLoadRef.current) setLoading(false);
     }
-  }, [page, statusFilter, seriesFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, ratingFilter, sort, onUnauthorized]);
+  }, [page, statusFilter, seriesFilter, tagFilter, shelfId, activeQuery, shareFilter, deviceFilter, formatFilter, ratingFilter, sort, onUnauthorized]);
 
   // Après une action asynchrone, on recharge avec les filtres du moment, pas ceux du départ.
   const loadBooksRef = useRef(loadBooks);
@@ -325,6 +338,7 @@ export function LibraryScreen({
       setRatingFilter(null);
       setSort('added');
       setSeriesFilter('');
+      setTagFilter('');
       onShelfChange(null);
     });
   }
@@ -333,6 +347,11 @@ export function LibraryScreen({
     setOpenMenuId((current) => (current === bookId ? null : current));
     // Un court délai laisse passer le clic en cours, qui déplacerait le focus.
     if (restoreFocus) window.setTimeout(() => focusById(menuTriggerId(bookId)), 50);
+  }
+
+  function closeSharing(bookId: number) {
+    setSharingBook(null);
+    focusById(menuTriggerId(bookId));
   }
 
   function closeSendMenu(bookId: number) {
@@ -421,14 +440,14 @@ export function LibraryScreen({
     });
   }
 
-  function setShared(book: ListedBook, shared: boolean, undoable: boolean) {
-    closeMenu(book.id);
+  function setShared(book: ListedBook, share: Share, previous: Share | null) {
+    closeSharing(book.id);
     void withBook(book.id, async () => {
-      patchBook(book.id, await api.updateBookSharing(book.id, shared));
-      if (undoable) {
-        notify('info', t(shared ? 'book.shared' : 'book.unshared', { title: book.title }), () => {
+      patchBook(book.id, await api.updateBookSharing(book.id, share));
+      if (previous) {
+        notify('info', shareMessage(book.title, share), () => {
           dismissNotice();
-          setShared(book, !shared, false);
+          setShared(book, previous, null);
         });
       }
       if (shareFilter) void loadBooksRef.current();
@@ -516,7 +535,7 @@ export function LibraryScreen({
           ? api.addBookToShelf(action.shelf.id, bookId)
           : api.removeBookFromShelf(action.shelf.id, bookId);
       case 'share':
-        return api.updateBookSharing(bookId, action.shared);
+        return api.updateBookSharing(bookId, action.share);
       case 'trash':
         return api.deleteBook(bookId);
     }
@@ -571,6 +590,16 @@ export function LibraryScreen({
     }
   }
 
+  async function handleBulkEdit(ids: number[], changes: BulkChanges) {
+    try {
+      await api.startBulkEdit(ids, changes);
+      setBulkEdits((count) => count + 1);
+      if (selectingRef.current) onStopSelecting();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
   async function handleCreateShelfForSelection(name: string) {
     try {
       const shelf = await api.createShelf(name);
@@ -590,6 +619,7 @@ export function LibraryScreen({
     formatFilter !== null ||
     ratingFilter !== null ||
     seriesFilter !== '' ||
+    tagFilter !== '' ||
     shelfId !== null ||
     activeQuery !== '';
   // Filtres sans pastille visible, donc signalés sur le bouton.
@@ -600,6 +630,7 @@ export function LibraryScreen({
     formatFilter !== null,
     ratingFilter !== null,
     seriesFilter !== '',
+    tagFilter !== '',
     shelfId !== null,
   ].filter(Boolean).length;
   const canReorderShelf =
@@ -611,9 +642,12 @@ export function LibraryScreen({
     ratingFilter === null &&
     sort === 'added' &&
     seriesFilter === '' &&
+    tagFilter === '' &&
+    shelves.find(({ id }) => id === shelfId)?.rule === null &&
     activeQuery === '' &&
     total > 1 &&
     total <= PER_PAGE;
+  const manualShelves = shelves.filter(({ rule }) => rule === null);
   const firstLoad = loading && books.length === 0;
   const emptyMessage = !hasFilters
     ? 'library.empty'
@@ -747,6 +781,7 @@ export function LibraryScreen({
 
       {panel === null && !selecting && (
         <>
+          <BulkEditStatus version={bulkEdits} onProgress={() => void reload()} onUnauthorized={onUnauthorized} />
           <CountLink to="corrections" place="library" onNavigate={onNavigate} />
           <CountLink to="duplicates" place="library" onNavigate={onNavigate} />
           {shownSeries && <SeriesGaps series={shownSeries} onIgnore={(ignored) => void handleIgnoreGaps(shownSeries.series, ignored)} />}
@@ -770,6 +805,9 @@ export function LibraryScreen({
           series={seriesFilter}
           seriesList={seriesList}
           onSeriesChange={(series) => changeFilter(() => setSeriesFilter(series))}
+          tag={tagFilter}
+          tags={tags}
+          onTagChange={(tag) => changeFilter(() => setTagFilter(tag))}
           shelfId={shelfId}
           shelves={shelves}
           onShelfChange={onShelfChange}
@@ -856,7 +894,7 @@ export function LibraryScreen({
                 book={book}
                 sending={sending}
                 view={viewMode}
-                shelves={shelves}
+                shelves={manualShelves}
                 menuOpen={openMenuId === book.id}
                 sendMenuOpen={sendMenuId === book.id}
                 selected={selecting ? selection.has(book.id) : null}
@@ -892,11 +930,24 @@ export function LibraryScreen({
                 onToggleShelf={(shelf, isMember) => handleToggleShelf(book, shelf, isMember)}
                 onCreateShelf={(name) => handleCreateShelf(book, name)}
                 onEdit={() => onEditBook(book.id)}
-                onShare={(shared) => setShared(book, shared, true)}
+                onShare={() => {
+                  closeMenu(book.id, false);
+                  setSharingBook(book);
+                }}
                 onTrash={() => handleTrash(book)}
               />
             ))}
           </ul>
+        )}
+
+        {sharingBook && (
+          <ShareDialog
+            title={t('book.shareNamed', { title: sharingBook.title })}
+            bookId={sharingBook.id}
+            consequence={t(unshareConsequence(sharingBook))}
+            onSubmit={(share, previous) => setShared(sharingBook, share, previous)}
+            onClose={() => closeSharing(sharingBook.id)}
+          />
         )}
 
         {totalPages > 1 && (
@@ -924,11 +975,13 @@ export function LibraryScreen({
             selection={selection}
             sending={sending}
             sharing={libraryMode === 'private'}
-            shelves={shelves}
+            shelves={manualShelves}
+            seriesList={seriesList}
             running={running}
             failure={failure}
             onRun={(action) => void runAction(action)}
             onCreateShelf={(name) => void handleCreateShelfForSelection(name)}
+            onEdit={(ids, changes) => void handleBulkEdit(ids, changes)}
           />,
           selectionSlot,
         )}

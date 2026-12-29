@@ -1,7 +1,7 @@
-import type { BookStatus, SendDevice, SendTarget } from './api';
+import type { BookStatus, SendDevice, SendTarget, Share } from './api';
 import { t } from './i18n/language';
 import { isAlreadyPending, type SendChoice } from './sending';
-import type { SharingInfo } from './sharing';
+import { shareScope, type SharingInfo } from './sharing';
 
 /** Livre sélectionné : l'essentiel est gardé pour survivre au changement de page et de filtre. */
 export interface SelectedBook extends SharingInfo {
@@ -16,8 +16,8 @@ export type Selection = ReadonlyMap<number, SelectedBook>;
 export const EMPTY_SELECTION: Selection = new Map();
 
 function toSelected(book: SelectedBook): SelectedBook {
-  const { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_elsewhere } = book;
-  return { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_elsewhere };
+  const { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_with, shared_elsewhere } = book;
+  return { id, title, sync_enabled, send_targets, can_edit, can_share, can_delete, shared, shared_with, shared_elsewhere };
 }
 
 export function toSelection(books: readonly SelectedBook[]): Selection {
@@ -51,7 +51,7 @@ export type BulkAction =
   | { kind: 'sync'; enabled: boolean; devices: SendChoice; known: readonly SendDevice[] }
   | { kind: 'status'; status: BookStatus }
   | { kind: 'shelf'; shelf: { id: number; name: string }; add: boolean }
-  | { kind: 'share'; shared: boolean }
+  | { kind: 'share'; share: Share }
   | { kind: 'trash' };
 
 /** Livres de la sélection que l'action concerne : ni ceux qu'elle ne changerait pas, ni ceux d'un autre compte. */
@@ -61,7 +61,11 @@ export function concernedBooks(action: BulkAction, books: Iterable<SelectedBook>
     if (action.kind === 'sync') {
       return action.enabled ? !isAlreadyPending(book, action.devices, action.known) : book.sync_enabled;
     }
-    if (action.kind === 'share') return book.can_share && book.shared !== action.shared;
+    if (action.kind === 'share') {
+      // Avec des comptes choisis, on ne sait pas d'ici si le partage est déjà celui-là.
+      const scope = book.shared ? (book.shared_with > 0 ? 'chosen' : 'all') : 'none';
+      return book.can_share && (scope === 'chosen' || scope !== shareScope(action.share));
+    }
     return true;
   });
 }
@@ -84,7 +88,8 @@ export function bulkMessage(action: BulkAction, done: number, total: number): st
       return partial ? t('bulk.partial.unshelved', { done, count, shelf }) : t('bulk.unshelved', { count, shelf });
     }
     case 'share':
-      if (action.shared) return partial ? t('bulk.partial.shared', { done, count }) : t('bulk.shared', { count });
+      if (action.share === 'all') return partial ? t('bulk.partial.shared', { done, count }) : t('bulk.shared', { count });
+      if (action.share.length > 0) return partial ? t('bulk.partial.sharedChosen', { done, count }) : t('bulk.sharedChosen', { count });
       return partial ? t('bulk.partial.unshared', { done, count }) : t('bulk.unshared', { count });
     case 'trash':
       return partial ? t('bulk.partial.trashed', { done, count }) : t('bulk.trashed', { count });

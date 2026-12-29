@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ReadingPosition } from '../api';
 import { ReaderEngine, type EngineHandlers, type ReaderLocation } from './engine';
+import { pendingPosition } from '../offline/books';
+import { withPending } from '../offline/positions';
 import { openBook } from './openBook';
 import { chooseStart, type ReadingStart } from './position';
 import { statusOfError, type ReaderStatus } from './status';
@@ -38,15 +40,16 @@ export function useReader(bookId: number, options: UseReaderOptions) {
     setDeviceStart(null);
 
     async function open(): Promise<void> {
-      const [state, file] = await Promise.all([api.readingState(bookId), api.bookFile(bookId)]);
+      const [saved, file] = await Promise.all([api.readingState(bookId), api.bookFile(bookId)]);
+      const state = withPending(saved, pendingPosition(bookId));
       if (!current) return;
-      const book = await openBook(file);
+      const { book, readText } = await openBook(file);
       const host = hostRef.current;
       if (!current || !host) {
         book.destroy();
         return;
       }
-      engine = await ReaderEngine.create(host, book, {
+      engine = await ReaderEngine.create(host, book, readText, {
         onLocation: (next, moved) => {
           if (!current) return;
           setLocation(next);
@@ -58,13 +61,15 @@ export function useReader(bookId: number, options: UseReaderOptions) {
         onCenterTap: () => optionsRef.current.onCenterTap(),
         onExternalLink: (url) => optionsRef.current.onExternalLink(url),
         onKeyDown: (event) => optionsRef.current.onKeyDown(event),
+        onSelection: (selected) => current && optionsRef.current.onSelection(selected),
+        onHighlight: (id) => optionsRef.current.onHighlight(id),
       });
       engineRef.current = engine;
       optionsRef.current.configure(engine);
       const start = chooseStart(state);
       await engine.start(start);
       if (!current) return;
-      if (start.kind === 'percentage') {
+      if (start.kind === 'device') {
         const web = chooseStart({ web: state.web, device: null });
         setDeviceStart({ percentage: start.percentage, device: start.device, web: web.kind === 'locator' ? web : null });
       }

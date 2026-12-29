@@ -103,7 +103,7 @@ function serialize(doc: Document): string {
 }
 
 /** Caractères que le XML refuse : gardés, ils rendraient toute la page illisible. */
-function stripInvalidXml(source: string): string {
+export function stripInvalidXml(source: string): string {
   // eslint-disable-next-line no-control-regex
   return source.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '');
 }

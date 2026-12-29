@@ -1,5 +1,5 @@
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookDetail, type BookStatus, type ProbableDuplicate } from '../api';
+import { ApiError, api, BOOK_STATUS_LIST, formatError, type Book, type BookDetail, type BookStatus, type ProbableDuplicate, type Share } from '../api';
 import { deviceKey, deviceLabel } from '../backups';
 import { BookHighlights } from '../components/BookHighlights';
 import { BookReview } from '../components/BookReview';
@@ -7,14 +7,16 @@ import { BookCover } from '../components/BookCover';
 import { ConfirmActions } from '../components/ConfirmActions';
 import { BackIcon, ChevronIcon, DeviceCheckIcon, DeviceIcon, MoreIcon, PencilIcon, ReadingIcon, SearchIcon, ShareIcon, TrashIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
+import { OfflineButton } from '../components/OfflineButton';
 import { ProgressBar } from '../components/ProgressBar';
 import { SendMenu } from '../components/SendMenu';
 import { focusById } from '../focus';
 import { formatAuthors, formatFileSize, formatLanguage, formatMoment, formatPercent, formatPublishedDate, formatSentAt, formatSeries, formatSighting } from '../format';
+import { ShareDialog } from '../components/ShareDialog';
 import { useTranslate } from '../i18n/useTranslate';
 import { bookPath, PAIRING_PATH, readPath } from '../routes';
 import { asksDevice, isFirstServed, SEND_LABELS, sendState, type SendChoice, type SendState } from '../sending';
-import { isReceived, trashConsequence, unshareConsequence } from '../sharing';
+import { givenTo, isReceived, trashConsequence, shareMessage, unshareConsequence } from '../sharing';
 import { useBookDetail } from '../useBookDetail';
 
 interface BookDetailScreenProps {
@@ -34,7 +36,7 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
   const t = useTranslate();
   const { book, setBook, error: loadError, reload } = useBookDetail(bookId, onUnauthorized);
   const [error, setError] = useState<string | null>(null);
-  const [actions, setActions] = useState<'closed' | 'open' | 'trash' | 'unshare'>('closed');
+  const [actions, setActions] = useState<'closed' | 'open' | 'trash' | 'share'>('closed');
   const [choosing, setChoosing] = useState(false);
   const [trashing, setTrashing] = useState(false);
   const busyRef = useRef(false);
@@ -90,10 +92,10 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
     void change({ status }, { status: current.status }, () => api.updateBookStatus(current.id, status));
   }
 
-  async function handleShare(current: Book, shared: boolean) {
+  async function handleShare(current: Book, share: Share) {
     closeActions();
-    if (await change({}, {}, () => api.updateBookSharing(current.id, shared))) {
-      notify('info', t(shared ? 'book.shared' : 'book.unshared', { title: current.title }));
+    if (await change({}, {}, () => api.updateBookSharing(current.id, share))) {
+      notify('info', shareMessage(current.title, share));
     }
   }
 
@@ -169,26 +171,12 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
               onCancel={closeActions}
               onConfirm={() => void handleTrash(book)}
             />
-          ) : actions === 'unshare' ? (
-            <ConfirmActions
-              question={t('book.unshareQuestion')}
-              detail={t(unshareConsequence(book))}
-              confirmLabel={t('common.confirm')}
-              busyLabel={t('common.saving')}
-              busy={false}
-              onCancel={closeActions}
-              onConfirm={() => void handleShare(book, false)}
-            />
           ) : (
             <>
               {book.can_share && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => (book.shared ? setActions('unshare') : void handleShare(book, true))}
-                >
+                <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setActions('share')}>
                   <ShareIcon />
-                  {t(book.shared ? 'book.unshare' : 'book.share')}
+                  {t('book.share')}
                 </button>
               )}
               {book.can_delete && (
@@ -200,6 +188,16 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
             </>
           )}
         </div>
+      )}
+
+      {book && actions === 'share' && (
+        <ShareDialog
+          title={t('book.shareNamed', { title: book.title })}
+          bookId={book.id}
+          consequence={t(unshareConsequence(book))}
+          onSubmit={(share) => void handleShare(book, share)}
+          onClose={closeActions}
+        />
       )}
 
       {loadError ? (
@@ -227,7 +225,7 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
               {(isReceived(book) || book.shared) && (
                 <p className="detail-shared">
                   <ShareIcon />
-                  <span>{t(isReceived(book) ? 'detail.received' : 'detail.given')}</span>
+                  <span>{isReceived(book) ? t('detail.received') : givenTo(book)}</span>
                 </p>
               )}
             </div>
@@ -246,6 +244,7 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
               <ReadingIcon size={20} />
               {t('book.read')}
             </a>
+            <OfflineButton book={book} />
 
             <div className="detail-sync">
               <button
@@ -347,6 +346,17 @@ export function BookDetailScreen({ bookId, onBack, onEdit, onEnrich, onTrashed, 
             )}
 
             <dl className="detail-list">
+              {book.tags.length > 0 && (
+                <DetailRow label={t('field.tags')}>
+                  <span className="tag-list">
+                    {book.tags.map((tag) => (
+                      <span key={tag} className="tag">
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                </DetailRow>
+              )}
               <DetailRow label={t('detail.shelves')}>
                 {book.shelves.length > 0 ? book.shelves.map((shelf) => shelf.name).join(', ') : t('detail.noShelf')}
               </DetailRow>

@@ -27,7 +27,9 @@ export function booksToRemove(books: readonly DuplicateBook[], keep: number | nu
   return books.filter((book) => book.id !== keep && book.can_remove && !excluded.has(book.id));
 }
 
-/** Le livre gardé devient partagé, car l'un des livres écartés l'était. */
+/** Le livre gardé sera vu de plus de comptes, car l'un des livres écartés l'est. */
 export function becomesShared(books: readonly DuplicateBook[], keep: number | null, removed: readonly DuplicateBook[]): boolean {
-  return removed.some(({ shared }) => shared) && books.some((book) => book.id === keep && !book.shared && !book.shared_elsewhere);
+  const kept = books.find((book) => book.id === keep);
+  if (!kept?.can_share || (kept.shared && kept.shared_with === 0)) return false;
+  return removed.some(({ shared }) => shared);
 }

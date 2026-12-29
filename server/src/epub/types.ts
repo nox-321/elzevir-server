@@ -24,6 +24,8 @@ export interface OpfMetadata {
   publisher: string | null;
   date: string | null;
   description: string | null;
+  /** Sujets, tels qu'écrits. */
+  subjects?: string[];
   series: OpfSeries | null;
   /** Valeur brute du `href` de la couverture dans le manifeste (relative à l'OPF). */
   coverHref: string | null;
@@ -43,6 +45,8 @@ export interface OpfEdits {
   publisher?: string | null;
   publishedDate?: string | null;
   description?: string | null;
+  /** Étiquettes voulues : seuls changent les sujets ajoutés, retirés ou réécrits. */
+  tags?: string[];
   series?: OpfSeries | null;
   /** Identifiant Elzevir (UUID), ajouté aux identifiants du livre. */
   elzevirId?: string;
@@ -60,6 +64,7 @@ export interface NormalizedBook {
   publisher: string | null;
   publishedDate: string | null;
   description: string | null;
+  tags: string[];
 }
 
 /** Dossiers et dépôt nécessaires aux pipelines d'import et d'édition. */

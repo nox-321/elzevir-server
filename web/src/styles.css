@@ -4003,3 +4003,269 @@ input.goal-input {
     scroll-behavior: auto !important;
   }
 }
+
+/* Fenêtre au milieu de la page, en bas de l'écran sur téléphone */
+
+.modal {
+  width: min(100vw, 560px);
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto 0 0;
+  padding: 0.75rem 1rem max(1rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.modal::backdrop {
+  background: var(--overlay);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.modal-head h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (min-width: 600px) {
+  .modal {
+    margin: auto;
+    padding: 1rem 1.25rem 1.25rem;
+    border-radius: var(--radius-lg);
+  }
+}
+
+/* Étiquettes */
+
+.tag,
+.tag-list {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tag {
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  color: var(--on-accent-soft);
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
+.tag-list {
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.tag button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -0.5rem;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.tags-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.tags-input input {
+  flex: 1 1 12rem;
+}
+
+.field-hint {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* Correction de plusieurs livres */
+
+.bulk-edit,
+.bulk-edit-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.bulk-edit-status {
+  margin-bottom: 0.875rem;
+}
+
+.bulk-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bulk-edit-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.bulk-edit-field .field {
+  flex: 1;
+}
+
+.bulk-edit-field > input {
+  margin-top: 2.1rem;
+}
+
+.bulk-edit-field > input,
+.check-row input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 0;
+  accent-color: var(--accent);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* Étagère automatique */
+
+.shelf-new {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.shelf-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.shelf-rule legend {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Partage */
+
+.share-form,
+.share-scopes,
+.share-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.share-form {
+  gap: 1rem;
+}
+
+.share-scopes,
+.share-accounts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.share-accounts {
+  max-height: 40vh;
+  padding-left: 1.75rem;
+  overflow-y: auto;
+}
+
+.share-option {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+
+/* Lecture hors ligne */
+
+.detail-offline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.detail-offline p {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.offline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.offline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offline-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+}
+
+.offline-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.offline-cover {
+  flex: none;
+  width: 48px;
+}
+
+.offline-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.offline-text h2 {
+  font-size: 1rem;
+}
+
+.offline-text p {
+  font-size: 0.875rem;
+  color: var(--muted);
+}

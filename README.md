@@ -8,11 +8,13 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 
 ## Features
 
-- **Library**: covers, series, shelves, reading states, search and filters, trash. On desktop and mobile, light or dark.
-- **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
+- **Library**: covers, series, shelves, genres and tags, automatic shelves, reading states, search and filters, trash. On desktop and mobile, light or dark.
+- **Clean metadata**: edit the details, or look them up on Open Library and Google Books. Changes are written into the EPUB itself, one book or many at a time. For comics, details come from `ComicInfo.xml` or the file name, and corrections are written back to `ComicInfo.xml` without touching the pages.
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog). With several paired e-readers, choose which ones receive it.
-- **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there. For comics, it works both ways.
-- **Highlights and statistics**: passages highlighted on the e-reader, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
+- **The whole library on the e-reader**: browse, search and ask for any book from KOReader (companion plugin 1.6.1 or later).
+- **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there, and the other way round.
+- **Offline reading on a phone**: install the site as an application and keep the books you want; the position is synced when you are back online.
+- **Highlights and statistics**: passages highlighted on the e-reader or in the web reader, on both sides, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
 - **Duplicates and missing volumes**: books that seem to be the same are listed, and you choose which to keep: reading data from both is combined. Series show the volumes you are missing.
 - **Ratings, reviews and a reading goal**: rate and review your books, on the site or on the e-reader (companion plugin 1.6.0 or later), and set a number of books to finish in the year. Private to each account.
 - **Fonts on the e-reader**: upload your own fonts, and the companion plugin installs them in KOReader.
@@ -21,7 +23,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Pairing with a code**: connect an e-reader by entering in the web app the code it shows, without typing a password on it. Each e-reader gets its own access, which you can revoke (companion plugin 1.5.0 or later).
 - **Backup of the whole server**: an administrator downloads everything in one zip file, settings and modules included, or schedules automatic copies.
 - **Web reader**: table of contents, text size, paginated or scrolled.
-- **Several accounts**: separate libraries with book-by-book sharing, or one common library.
+- **Several accounts**: separate libraries, where you share books with everyone or with the accounts you choose, or one common library.
 - **Books from other programs**: a script can [send books](docs/PROVIDER-API.md) with a token that does nothing else, and optional [modules](docs/MODULES.md) can fetch them from inside the server, on their own or from a search panel in the settings.
 - **English and French**, and [open to other languages](docs/TRANSLATING.md).
 
@@ -71,6 +73,7 @@ To connect an e-reader, put an HTTPS reverse proxy in front of the server: the O
 - the list of books on each e-reader, shown in the web library;
 - sending books from the e-reader to the library;
 - highlights and reading time, sent at each sync;
+- your shelves as KOReader collections, and the read books, ratings and highlights of the site;
 - suggesting in the web app the details you corrected on the e-reader;
 - installing the fonts uploaded in the web app;
 - status bars at the top and bottom of the page, with presets, a live preview and the items you choose;

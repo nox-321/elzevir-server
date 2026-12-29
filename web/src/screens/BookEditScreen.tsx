@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api, formatError, type Book, type BookDetail } from '../api';
 import { parseBookForm, toBookForm, type AuthorDraft, type BookForm } from '../bookForm';
 import { BackIcon, PlusIcon } from '../components/Icons';
+import { TagsInput } from '../components/TagsInput';
 import { focusById } from '../focus';
 import { useTranslate } from '../i18n/useTranslate';
 import { useBookDetail } from '../useBookDetail';
+import { useKnownTags } from '../useKnownTags';
 
 interface BookEditScreenProps {
   bookId: number;
@@ -46,11 +48,12 @@ export function BookEditScreen({ bookId, onCancel, onSaved, onUnauthorized }: Bo
   );
 }
 
-type TextField = Exclude<keyof BookForm, 'authors'>;
+type TextField = Exclude<keyof BookForm, 'authors' | 'tags'>;
 
 function EditForm({ book, onCancel, onSaved, onUnauthorized }: Omit<BookEditScreenProps, 'bookId'> & { book: BookDetail }) {
   const t = useTranslate();
   const [form, setForm] = useState<BookForm>(() => toBookForm(book));
+  const known = useKnownTags();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +98,10 @@ function EditForm({ book, onCancel, onSaved, onUnauthorized }: Omit<BookEditScre
     setSaving(true);
     setError(null);
     try {
-      onSaved(await api.updateBook(book.id, result.patch));
+      // Inchangées, elles ne sont pas envoyées : le serveur n'a peut-être pas encore lu celles du fichier.
+      const { tags, ...patch } = result.patch;
+      const tagsChanged = JSON.stringify(tags) !== JSON.stringify(book.tags);
+      onSaved(await api.updateBook(book.id, tagsChanged ? result.patch : patch));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
@@ -183,6 +189,8 @@ function EditForm({ book, onCancel, onSaved, onUnauthorized }: Omit<BookEditScre
             <input type="text" placeholder={t('edit.datePlaceholder')} {...field('publishedDate')} />
           </label>
         </div>
+
+        <TagsInput id="edit-tags" label={t('field.tags')} tags={form.tags} onChange={(tags) => setForm((prev) => ({ ...prev, tags }))} known={known} />
 
         <label className="field">
           <span>{t('field.description')}</span>

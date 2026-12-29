@@ -15,3 +15,10 @@ export async function freeBytes(folder: string): Promise<number> {
   const { bavail, bsize } = await statfs(nearestFolder(folder));
   return bavail * bsize;
 }
+
+/** Trop peu de place pour continuer sans risque. */
+export class NoSpaceError extends Error {}
+
+/** Disque plein, ou presque. */
+export const isFull = (error: unknown): boolean =>
+  error instanceof NoSpaceError || ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((error as NodeJS.ErrnoException).code ?? '');

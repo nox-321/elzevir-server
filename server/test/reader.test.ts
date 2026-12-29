@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readerPolicy, withNonce } from '../src/reader-page.js';
 import { latestProgress } from '../src/repos/progress.js';
 import { ADMIN_PASSWORD, ADMIN_USER, ApiClient, MEMBER_PASSWORD, MEMBER_USER, createTestContext, type TestContext } from './helpers/context.js';
+import { partialOf } from './helpers/device.js';
 import { buildEpub } from './helpers/epub-fixture.js';
 
 const POSITION = { percentage: 0.4, locator: { href: 'c1.xhtml', progression: 0.5, cfi: 'epubcfi(/6/4!/4/2)' } };
@@ -65,6 +66,30 @@ describe('page et routes du lecteur', () => {
     expect(n).toBe(0);
     expect((await member.request('GET', `/api/books/${bookId}`)).body).toMatchObject({ status: 'reading' });
   });
+
+  it('position prise hors ligne : datée de la lecture, elle ne passe devant rien de plus récent', async () => {
+    const url = `/api/books/${bookId}/progress`;
+    const put = (percentage: number, age?: number) => member.request('PUT', url, { json: { ...POSITION, percentage, ...(age !== undefined && { age }) } });
+    const state = async () => (await member.request('GET', url)).body as { web: { percentage: number; updated_at: number }; device: { percentage: number; updated_at: number } | null };
+    const now = Math.floor(Date.now() / 1000);
+    context.db.prepare('UPDATE web_progress SET updated_at = ?').run(now - 7_200);
+    // La liseuse a avancé il y a une demi-heure ; la lecture hors ligne date d'une heure.
+    context.db
+      .prepare("INSERT INTO kosync_progress (user_id, document, progress, percentage, device, device_id, updated_at) VALUES (?, ?, '/body/DocFragment[2]/body/p[1].0', 0.7, 'Liseuse', 'A', ?)")
+      .run(context.memberId, partialOf(context, bookId), now - 1_800);
+    expect((await put(0.5, 3_600)).status).toBe(200);
+    const late = await state();
+    expect(late).toMatchObject({ web: { percentage: 0.5 }, device: { percentage: 0.7 } });
+    expect(Math.abs(late.web.updated_at - (now - 3_600))).toBeLessThan(5);
+    expect((await member.request('GET', `/api/books/${bookId}`)).body).toMatchObject({ progress: { percentage: 0.7, device: 'Liseuse' } });
+    // Un autre navigateur a enregistré une position depuis : celle-ci reste.
+    expect((await put(0.2, 5_000)).status).toBe(200);
+    expect((await state()).web.percentage).toBe(0.5);
+    // Prise après la liseuse, elle l'emporte.
+    await put(0.8, 60);
+    expect((await member.request('GET', `/api/books/${bookId}`)).body).toMatchObject({ progress: { percentage: 0.8, device: 'Web' } });
+    for (const age of [-1, 1.5, 1e12]) expect((await put(0.3, age)).status).toBe(400);
+  });
 });
 
 describe('fonctions du lecteur', () => {
@@ -104,8 +129,8 @@ describe('fonctions du lecteur', () => {
 
   it('reprend à la position la plus récente', () => {
     const web = { percentage: 0.4, locator: POSITION.locator, updated_at: 10 };
-    const device = { percentage: 0.6, device: 'InkPad', updated_at: 20 };
-    expect(position.chooseStart({ web, device }).kind).toBe('percentage');
+    const device = { percentage: 0.6, device: 'InkPad', updated_at: 20, progress: '', text: null };
+    expect(position.chooseStart({ web, device }).kind).toBe('device');
     expect(position.chooseStart({ web: { ...web, updated_at: 30 }, device }).kind).toBe('locator');
     expect(position.chooseStart({ web: null, device: null }).kind).toBe('beginning');
     expect(latestProgress(device, web)?.device).toBe('InkPad');

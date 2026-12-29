@@ -54,7 +54,7 @@ const visible = (user: number) => context.books.list(user, { page: 1, perPage: 1
 const position = (document: string, percentage: number, at: number, user = admin) =>
   progress.record(user, { document, progress: `/body/${at}`, percentage, device: 'Kobo', device_id: '1', updated_at: at });
 const inventory = (books: string[], device = KOBO, user = admin) => inventories.replace(user, device.model, device, books, 1_800_000_000);
-const highlight = (text: string) => ({ text, note: null, chapter: null, page: null, created_at: '2026-01-02 10:00:00' });
+const highlight = (text: string) => ({ text, note: null, chapter: null, page: null, created_at: '2026-01-02 10:00:00', pos0: null, pos1: null, color: null, drawer: null, id: null });
 const send = (book: string, texts: string[], state: number, device = KOBO, user = admin) =>
   annotations.replace(user, device.device_id, [{ book, state: md5(state), annotations: texts.map(highlight) }], state);
 const quotes = (user = admin) => annotations.list(user).items.map(({ book_id: id, text }) => [id, text]);
@@ -238,7 +238,7 @@ describe('Doublons : comptes', () => {
   it('livre partagé : chaque compte garde ce qu’il en a, sans rien voir de plus', async () => {
     await start();
     const [keep, other] = [add(), add()];
-    context.books.setShared(admin, other.id, true);
+    context.books.setShare(admin, other.id, 'all');
     const seen = visible(member)[0]!;
     context.books.setStatus(member, seen.id, 'reading');
     position(other.md5, 0.4, 100, member);
@@ -322,7 +322,7 @@ describe('Doublons : retour en arrière', () => {
   it('restaurer le livre écarté lui rend ses fichiers et ce qui s’y rattache', async () => {
     await start();
     const [keep, other] = [add(), add()];
-    context.books.setShared(admin, other.id, true);
+    context.books.setShare(admin, other.id, 'all');
     position(other.md5, 0.5, 200);
     send(other.md5, ['deux'], 2);
     merge(keep, other);

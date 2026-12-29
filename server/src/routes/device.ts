@@ -7,6 +7,7 @@ import { issueKey } from '../i18n/text.js';
 import type { PlainKey } from '../i18n/messages.js';
 import { HttpError } from '../lib/errors.js';
 import { requireHttps } from '../lib/https.js';
+import { parseWith } from '../lib/validate.js';
 import { createRequestLog } from '../opds/request-log.js';
 import { SERVER_VERSION } from '../lib/version.js';
 import type { DeviceAccessRepo } from '../repos/device-access.js';
@@ -55,11 +56,17 @@ export function createDeviceRouter(
   return router;
 }
 
+/** Groupes de routes que ce serveur propose au module, depuis la 1.6.1. Contrat : `docs/COMPANION.md`. */
+const DEVICE_FEATURES = ['library', 'positions', 'highlights', 'shelves', 'marks'];
+
+/** Date SQL (UTC) en secondes. */
+export const epochSeconds = (date: string): number => Math.floor(Date.parse(`${date.replace(' ', 'T')}Z`) / 1000);
+
 /** Version du serveur, sous `/device/info` : pour la liseuse, et pour vérifier ses identifiants. */
 export function createDeviceInfoRouter(deps: Omit<DeviceRouterDeps, 'uploadLimiter'>): Router {
   return createDeviceRouter(deps, 'device.httpsRequired', (router) => {
     router.get('/', (_req, res) => {
-      res.json({ version: SERVER_VERSION });
+      res.json({ version: SERVER_VERSION, features: DEVICE_FEATURES });
     });
   });
 }
@@ -87,6 +94,14 @@ export function currentUserId(req: Request, users: UsersRepo): number {
   const id = userId(req);
   if (users.findById(id)?.username !== req.user?.username || req.isAccessValid?.() === false) throw new HttpError(401, 'auth.required');
   return id;
+}
+
+/** Identifiant de la liseuse qui demande, en minuscules : celui qu'elle donne, ou celui de son association. */
+export function readDeviceId(req: Request, access: DeviceAccessRepo, sent: unknown): string {
+  if (sent !== undefined && sent !== '') return parseWith(z.object({ device_id: deviceFields.device_id.unwrap() }), { device_id: sent }).device_id.toLowerCase();
+  const paired = req.deviceTokenId === undefined ? null : access.deviceIdOf(req.deviceTokenId);
+  if (paired === null) throw new HttpError(400, 'device.idRequired');
+  return paired;
 }
 
 const MAX_DEVICE_NAME = 40;

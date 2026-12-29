@@ -159,7 +159,7 @@ describe('Notes et avis', () => {
 
   it('privés, triés et filtrés, sans toucher à la date du livre', async () => {
     const [a, b, c] = [add(), add(), add()];
-    context.books.setShared(context.adminId, a.id, true);
+    context.books.setShare(context.adminId, a.id, 'all');
     const before = await get<{ updated_at: string }>(`/api/books/${a.id}`);
     expect((await save(a.id, { rating: 3, review: ' Bien. ' })).body).toEqual({ rating: 3, review: 'Bien.' });
     await save(b.id, { rating: 5 });

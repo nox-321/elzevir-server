@@ -1,14 +1,16 @@
 import type { ReadingState, WebLocator } from '../api';
+import type { DevicePosition } from './bookText';
 
 export type ReadingStart =
   | { kind: 'beginning' }
   | { kind: 'locator'; locator: WebLocator; percentage: number }
-  | { kind: 'percentage'; percentage: number; device: string };
+  | { kind: 'device'; position: DevicePosition; percentage: number; device: string };
 
-/** Reprise : au pourcentage de la liseuse si elle est plus récente, sinon à la position exacte du lecteur web. */
+/** Reprise : là où en est la liseuse si elle est plus récente, sinon à la position exacte du lecteur web. */
 export function chooseStart({ web, device }: ReadingState): ReadingStart {
   if (device && (!web || device.updated_at > web.updated_at)) {
-    return { kind: 'percentage', percentage: device.percentage, device: device.device };
+    const { progress, text, percentage } = device;
+    return { kind: 'device', position: { progress, text, percentage }, percentage, device: device.device };
   }
   return web ? { kind: 'locator', locator: web.locator, percentage: web.percentage } : { kind: 'beginning' };
 }

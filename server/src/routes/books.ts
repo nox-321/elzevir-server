@@ -11,6 +11,7 @@ import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { allowLongReception } from '../lib/reception.js';
 import { parseWith } from '../lib/validate.js';
+import { MAX_TAGS, MAX_TAG_LENGTH, cleanTags } from '../library/tags.js';
 import { BOOK_SORTS, BOOK_STATUSES, DEVICE_FILTERS, SHARE_FILTERS, type BookRecord, type BooksRepo } from '../repos/books.js';
 import { MAX_DEVICE_TOKENS, type DeviceAccessRepo } from '../repos/device-access.js';
 import type { InventoriesRepo } from '../repos/inventories.js';
@@ -64,6 +65,7 @@ export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Re
     publisher: book.publisher,
     published_date: book.published_date,
     description: book.description,
+    tags: book.tags ?? [],
     file_hash_md5: book.file_hash_md5,
     file_size: book.file_size,
     format: book.format,
@@ -77,7 +79,9 @@ export function toPublicBook(book: BookRecord, bookShelves?: BookShelfRef[]): Re
     sent_at: book.sent_at,
     deleted_at: book.deleted_at,
     held: book.held,
-    shared: book.held && book.shared,
+    /** Par ce compte, avec tous ou avec des comptes choisis ; ceux-ci sont comptés par `shared_with`. */
+    shared: book.held && (book.shared || book.chosen_shares > 0),
+    shared_with: book.held && !book.shared ? book.chosen_shares : 0,
     shared_elsewhere: book.shared_elsewhere,
     can_edit: book.can_edit,
     can_share: book.can_share,
@@ -117,6 +121,7 @@ const listSchema = z.object({
   perPage: z.coerce.number().int().min(1).max(100).default(24),
   status: z.enum(BOOK_STATUSES).optional(),
   series: z.string().max(200).optional(),
+  tag: z.string().max(MAX_TAG_LENGTH).optional(),
   shelf_id: z.coerce.number().int().min(1).optional(),
   q: z.string().max(200).optional(),
   share: z.enum(SHARE_FILTERS).optional(),
@@ -125,6 +130,9 @@ const listSchema = z.object({
   rating: z.union([z.literal('none'), z.coerce.number().int().min(1).max(5)]).optional(),
   sort: z.enum(BOOK_SORTS).optional(),
 });
+
+/** Étiquettes saisies, mises au propre. */
+export const tagList = z.array(z.string().trim().min(1).max(MAX_TAG_LENGTH)).max(MAX_TAGS).transform(cleanTags);
 
 const patchSchema = z
   .strictObject({
@@ -146,6 +154,7 @@ const patchSchema = z
       { message: issueKey('validation.date') },
     ),
     description: nullableText(20_000),
+    tags: tagList,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
@@ -168,7 +177,8 @@ const reviewSchema = z
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
 
-const shareSchema = z.strictObject({ shared: z.boolean() });
+/** Avec tous les comptes ou avec personne, ou avec des comptes choisis. */
+const shareSchema = z.union([z.strictObject({ shared: z.boolean() }), z.strictObject({ users: z.array(z.number().int().positive()).min(1).max(1_000) })]);
 
 function toPatch(input: z.infer<typeof patchSchema>): BookPatch {
   const patch: BookPatch = {};
@@ -186,6 +196,7 @@ function toPatch(input: z.infer<typeof patchSchema>): BookPatch {
   if (input.publisher !== undefined) patch.publisher = input.publisher;
   if (input.published_date !== undefined) patch.published_date = input.published_date;
   if (input.description !== undefined) patch.description = input.description;
+  if (input.tags !== undefined) patch.tags = input.tags;
   return patch;
 }
 
@@ -220,6 +231,7 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
       perPage: filters.perPage,
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.series ? { series: filters.series } : {}),
+      ...(filters.tag ? { tag: filters.tag } : {}),
       ...(filters.shelf_id !== undefined ? { shelfId: filters.shelf_id } : {}),
       ...(filters.q ? { q: filters.q } : {}),
       ...(filters.share ? { share: filters.share } : {}),
@@ -259,6 +271,10 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
       ...toPublicBook(books.findById(owner, created.id) ?? created, []),
       probable_duplicate: books.findProbableDuplicate(owner, created.id),
     });
+  });
+
+  router.get('/tags', (req, res) => {
+    res.json(books.listTags(userId(req)));
   });
 
   router.get('/:id', (req, res) => {
@@ -326,11 +342,16 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
     res.json({ ...toPublicBook(updated, bookShelves), ...targets(owner, id) });
   });
 
+  router.get('/:id/share', (req, res) => {
+    const share = books.shareOf(userId(req), bookId(req));
+    res.json(share === 'all' ? { shared: true, users: [] } : { shared: share.length > 0, users: share });
+  });
+
   router.patch('/:id/share', (req, res) => {
     const owner = userId(req);
     const id = bookId(req);
-    const { shared } = parseWith(shareSchema, req.body);
-    const updated = books.setShared(owner, id, shared);
+    const share = parseWith(shareSchema, req.body);
+    const updated = books.setShare(owner, id, 'users' in share ? share.users : share.shared ? 'all' : []);
     res.json(toPublicBook(updated, shelves.mapShelvesByBookIds(owner, [id]).get(id) ?? []));
   });
 

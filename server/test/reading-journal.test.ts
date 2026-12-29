@@ -189,7 +189,7 @@ describe('Citations et statistiques des liseuses', () => {
 
     it('limite le nombre de citations d’un compte, sans rien enregistrer au-delà', () => {
       const repo = new AnnotationsRepo(context.db, 1);
-      const item = { text: 'x', note: null, chapter: null, page: null, created_at: null };
+      const item = { text: 'x', note: null, chapter: null, page: null, created_at: null, pos0: null, pos1: null, color: null, drawer: null, id: null };
       repo.replace(context.adminId, ONE, [{ book: hash, state: STATE, annotations: [item] }], 1);
       expect(() => repo.replace(context.adminId, TWO, [{ book: hash, state: STATE, annotations: [item] }], 1)).toThrow();
       expect(repo.states(context.adminId, TWO)).toEqual({});

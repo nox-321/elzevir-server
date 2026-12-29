@@ -1,5 +1,6 @@
 import type { Highlight } from '../api';
 import { formatDeviceDay } from '../format';
+import { highlightHex } from '../reader/highlightColors';
 import { useTranslate } from '../i18n/useTranslate';
 
 export function HighlightItem({ item }: { item: Highlight }) {
@@ -11,7 +12,7 @@ export function HighlightItem({ item }: { item: Highlight }) {
   ].filter(Boolean);
   return (
     <li className="highlight">
-      {item.text && <blockquote>{item.text}</blockquote>}
+      {item.text && <blockquote style={{ borderColor: highlightHex(item.color) }}>{item.text}</blockquote>}
       {item.note && (
         <p className="highlight-note">
           <span className="sr-only">{t('highlights.note')} </span>

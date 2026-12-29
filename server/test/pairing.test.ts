@@ -2,6 +2,7 @@ import { connect } from 'node:net';
 import type { Request } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AttemptLimiter, networkKey } from '../src/auth/bruteforce.js';
+import { SERVER_VERSION } from '../src/lib/version.js';
 import { md5String } from '../src/epub/hash.js';
 import { clearOpdsRequests, listOpdsRequests } from '../src/opds/request-log.js';
 import { DeviceAccessRepo, MAX_DEVICE_TOKENS, MAX_PAIRINGS, normalizeCode } from '../src/repos/device-access.js';
@@ -104,7 +105,7 @@ describe('Association d’une liseuse par code', () => {
     expect(await status('/users/auth', kosync(md5String(token)))).toBe(200);
     expect(await status('/users/auth', kosync(md5String(token).toUpperCase()))).toBe(200);
     const info = await fetch(`${context.baseUrl}/device/info`, { headers: { ...HTTPS, ...basic(token) } });
-    expect(await info.json()).toEqual({ version: '1.6.0' });
+    expect(await info.json()).toEqual({ version: SERVER_VERSION, features: expect.arrayContaining(['library']) });
     expect(await listed()).toEqual([
       { id: expect.any(Number), device_id: expect.stringMatching(/^[0-9a-f]{32}$/), name: 'Salon', model: 'InkPad 4', created_at: expect.any(Number), last_used_at: expect.any(Number) },
     ]);

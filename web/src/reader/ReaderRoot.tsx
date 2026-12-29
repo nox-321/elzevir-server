@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type BookDetail } from '../api';
 import { setLanguageChoice, t as translate } from '../i18n/language';
 import { useTranslate } from '../i18n/useTranslate';
+import { openAccount, syncPositions } from '../offline/books';
 import { bookPath } from '../routes';
 import { ComicReader } from './ComicReader';
 import { ReaderApp } from './ReaderApp';
@@ -20,7 +21,15 @@ export function ReaderRoot({ bookId }: { bookId: number | null }) {
     async function load(): Promise<void> {
       if (bookId === null) throw new BookError(translate('reader.bookNotFound'));
       // La langue du compte est connue avant le premier message ; un échec est signalé par les autres requêtes.
-      const account = api.me().then(({ language }) => setLanguageChoice(language), () => undefined);
+      const account = api.me().then(
+        async ({ id, language }) => {
+          setLanguageChoice(language);
+          await openAccount(id);
+          // Une position prise hors ligne part d'abord : le serveur dira si une liseuse est allée plus loin depuis.
+          await syncPositions();
+        },
+        () => undefined,
+      );
       const loaded = await api.getBook(bookId).finally(() => account);
       if (current) setBook(loaded);
     }

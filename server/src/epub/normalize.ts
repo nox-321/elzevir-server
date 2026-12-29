@@ -1,3 +1,4 @@
+import { cleanTags } from '../library/tags.js';
 import type { Author, NormalizedBook, OpfEdits, OpfMetadata } from './types.js';
 
 /* ------------------------------------------------------------------ */
@@ -369,6 +370,7 @@ export function planNormalization(meta: OpfMetadata, fallbackTitle: string): Nor
     publisher: meta.publisher,
     publishedDate: meta.date,
     description: description && description.length > 0 ? description : null,
+    tags: cleanTags(meta.subjects ?? []),
   };
 
   const edits: OpfEdits = { title };

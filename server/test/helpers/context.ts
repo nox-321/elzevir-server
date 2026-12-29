@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Express } from 'express';
-import { createApp, createMarking, createModules, type AppDeps } from '../../src/app.js';
+import { createApp, createBulkEditor, createMarking, createModules, type AppDeps } from '../../src/app.js';
 import { AttemptLimiter } from '../../src/auth/bruteforce.js';
 import { hashPassword } from '../../src/auth/password.js';
 import { SessionService } from '../../src/auth/session.js';
@@ -14,14 +14,18 @@ import { openDatabase, type Db } from '../../src/db.js';
 import { md5String } from '../../src/epub/hash.js';
 import type { EpubContext } from '../../src/epub/types.js';
 import { AnnotationsRepo } from '../../src/repos/annotations.js';
+import { HighlightsRepo } from '../../src/repos/highlights.js';
 import { ProposalsRepo } from '../../src/repos/proposals.js';
 import { BackupsRepo } from '../../src/repos/backups.js';
 import { BooksRepo } from '../../src/repos/books.js';
+import { BulkEditsRepo } from '../../src/repos/bulk-edits.js';
 import { DeviceAccessRepo } from '../../src/repos/device-access.js';
+import { DeviceLibraryRepo } from '../../src/repos/device-library.js';
 import { DevicesRepo } from '../../src/repos/devices.js';
 import { DuplicatesRepo } from '../../src/repos/duplicates.js';
 import { FontsRepo } from '../../src/repos/fonts.js';
 import { InventoriesRepo } from '../../src/repos/inventories.js';
+import type { BulkEditor, BulkEditorDeps } from '../../src/library/bulk-edit.js';
 import type { LibraryMarking, LibraryMarkingDeps } from '../../src/library/marking.js';
 import type { ModuleManager, ModuleTimings } from '../../src/modules/manager.js';
 import { MarkingRepo } from '../../src/repos/marking.js';
@@ -52,6 +56,7 @@ export interface TestContext {
   modules: ModuleManager;
   serverBackups: ServerBackups;
   marking: LibraryMarking;
+  bulkEditor: BulkEditor;
   app: Express;
   adminId: number;
   memberId: number;
@@ -62,9 +67,10 @@ export interface TestContext {
 /** Instance complète (base SQLite sur fichier temporaire, serveur HTTP sur un port libre). */
 export async function createTestContext(
   envOverrides: Record<string, string> = {},
-  { moduleTimings, backupOptions, markingOptions, ...overrides }: Partial<AppDeps> & {
+  { moduleTimings, backupOptions, markingOptions, bulkEditOptions, ...overrides }: Partial<AppDeps> & {
     moduleTimings?: Partial<ModuleTimings>;
     backupOptions?: ServerBackupsOptions;
+    bulkEditOptions?: Pick<BulkEditorDeps, 'freeBytes' | 'waitMs'>;
     markingOptions?: Pick<LibraryMarkingDeps, 'freeBytes' | 'waitMs'>;
   } = {},
 ): Promise<TestContext> {
@@ -96,13 +102,16 @@ export async function createTestContext(
   const modules = createModules({ config, users, books, progress }, new ModulesRepo(db), moduleTimings);
   const serverBackups = new ServerBackups({ config, db }, backupOptions);
   const marking = createMarking({ config, books, serverBackups }, new MarkingRepo(db), markingOptions);
+  const bulkEditor = createBulkEditor({ config, books, serverBackups }, new BulkEditsRepo(db), bulkEditOptions);
   const app = createApp({
     marking,
+    bulkEditor,
     serverBackups,
     config,
     users,
     deviceAccess: new DeviceAccessRepo(db, secret),
     devices: new DevicesRepo(db),
+    deviceLibrary: new DeviceLibraryRepo(db),
     duplicates: new DuplicatesRepo(db, books),
     gaps: new SeriesGapsRepo(db),
     reviews: new ReviewsRepo(db),
@@ -115,6 +124,7 @@ export async function createTestContext(
     fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
+    highlights: new HighlightsRepo(db),
     proposals: new ProposalsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
@@ -137,6 +147,7 @@ export async function createTestContext(
     modules,
     serverBackups,
     marking,
+    bulkEditor,
     app,
     adminId,
     memberId: member.id,
@@ -145,6 +156,7 @@ export async function createTestContext(
     close: async () => {
       await serverBackups.stop();
       await marking.shutdown();
+      await bulkEditor.shutdown();
       await modules.shutdown();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       db.close();

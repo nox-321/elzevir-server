@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { decodeEntities, normalizeIsbn, planNormalization } from '../epub/normalize.js';
+import { cleanTags } from '../library/tags.js';
 import type { NormalizedBook, OpfCreator, OpfMetadata } from '../epub/types.js';
 import type { ReadingDirection } from '../formats.js';
 
@@ -83,6 +84,13 @@ export function readNames(fields: Fields, role: 'Writer' | 'Penciller'): string[
   return [...new Set(names.filter((name) => name !== ''))];
 }
 
+/** Un ComicInfo sépare genres et étiquettes ; la fiche les réunit. */
+export const TAG_FIELDS = ['Genre', 'Tags'] as const;
+
+export const readTagField = (fields: Fields, name: (typeof TAG_FIELDS)[number]): string[] => cleanTags((fields(name, 10_000) ?? '').split(/[,;]/));
+
+export const readTags = (fields: Fields): string[] => cleanTags(TAG_FIELDS.flatMap((name) => readTagField(fields, name)));
+
 function readCreators(fields: Fields): OpfCreator[] {
   const unique = [...new Set([...readNames(fields, 'Writer'), ...readNames(fields, 'Penciller')])];
   return unique.slice(0, MAX.authors).map((name) => ({ name, fileAs: null, role: null }));
@@ -135,6 +143,7 @@ export function readMetadata(fields: Fields): OpfMetadata {
     publisher: fields('Publisher'),
     date: readDate(fields),
     description: fields('Summary', MAX.description),
+    subjects: readTags(fields),
     series: series === null ? null : { name: series, index: readIndex(fields) },
   };
 }

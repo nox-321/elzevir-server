@@ -11,19 +11,23 @@ import { maxMegabytes } from './formats.js';
 import { errorLanguage } from './i18n/request.js';
 import { msg } from './i18n/text.js';
 import { HttpError } from './lib/errors.js';
+import { BulkEditor, type BulkEditorDeps } from './library/bulk-edit.js';
 import { LibraryMarking, type LibraryMarkingDeps } from './library/marking.js';
 import { RECEPTION_LIMITS, limitReception, type ReceptionLimits } from './lib/reception.js';
 import { ModuleManager, type ModuleTimings } from './modules/manager.js';
 import { clearOpdsRequests, listOpdsRequests } from './opds/request-log.js';
 import { createReaderPage } from './reader-page.js';
 import type { AnnotationsRepo } from './repos/annotations.js';
+import type { HighlightsRepo } from './repos/highlights.js';
 import type { BackupsRepo } from './repos/backups.js';
 import type { BooksRepo } from './repos/books.js';
 import type { DeviceAccessRepo } from './repos/device-access.js';
+import type { DeviceLibraryRepo } from './repos/device-library.js';
 import type { DevicesRepo } from './repos/devices.js';
 import type { DuplicatesRepo } from './repos/duplicates.js';
 import type { FontsRepo } from './repos/fonts.js';
 import type { InventoriesRepo } from './repos/inventories.js';
+import type { BulkEditsRepo } from './repos/bulk-edits.js';
 import type { MarkingRepo } from './repos/marking.js';
 import type { ModulesRepo } from './repos/modules.js';
 import type { ProgressRepo } from './repos/progress.js';
@@ -37,8 +41,11 @@ import type { UsersRepo } from './repos/users.js';
 import type { ServerBackups } from './server-backup/service.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBackupsRouter, createWebBackupsRouter } from './routes/backups.js';
+import { createBulkEditRouter } from './routes/bulk-edit.js';
 import { createBooksRouter } from './routes/books.js';
 import { createDeviceBooksRouter } from './routes/device-books.js';
+import { createDeviceLibraryRouter } from './routes/device-library.js';
+import { createDevicePositionsRouter } from './routes/device-positions.js';
 import { createDeviceInfoRouter } from './routes/device.js';
 import { createDevicesRouter } from './routes/devices.js';
 import { createDuplicatesRouter } from './routes/duplicates.js';
@@ -67,6 +74,8 @@ import {
   createDeviceStatisticsRouter,
   createStatisticsRouter,
 } from './routes/reading-journal.js';
+import { createDeviceMarksRouter, createDeviceShelvesRouter } from './routes/device-marks.js';
+import { createDeviceHighlightsRouter, createHighlightsRouter } from './routes/highlights.js';
 import { createReceiptsRouter } from './routes/receipts.js';
 import { createDeviceReviewsRouter } from './routes/reviews.js';
 import { createSeriesRouter } from './routes/series.js';
@@ -83,7 +92,10 @@ export interface AppDeps {
   /** Liseuses associées par code. */
   deviceAccess: DeviceAccessRepo;
   devices: DevicesRepo;
+  deviceLibrary: DeviceLibraryRepo;
   books: BooksRepo;
+  /** Correction de plusieurs livres, voir `createBulkEditor`. */
+  bulkEditor: BulkEditor;
   duplicates: DuplicatesRepo;
   gaps: SeriesGapsRepo;
   reviews: ReviewsRepo;
@@ -98,6 +110,7 @@ export interface AppDeps {
   inventories: InventoriesRepo;
   proposals: ProposalsRepo;
   annotations: AnnotationsRepo;
+  highlights: HighlightsRepo;
   statistics: StatisticsRepo;
   /** Modules installés, voir `createModules`. */
   modules: ModuleManager;
@@ -114,6 +127,13 @@ export interface AppDeps {
   inventoryLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des livres envoyés par la liseuse. */
   deviceBooksLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des pages de la bibliothèque demandées par la liseuse. */
+  deviceLibraryLimiter?: AttemptLimiter;
+  /** Limite, par utilisateur, des échanges de positions avec le module. */
+  devicePositionsLimiter?: AttemptLimiter;
+  deviceHighlightsLimiter?: AttemptLimiter;
+  deviceShelvesLimiter?: AttemptLimiter;
+  deviceMarksLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des accusés de réception de la liseuse. */
   receiptLimiter?: AttemptLimiter;
   /** Limite, par utilisateur, des envois de surlignages, de statistiques, de corrections et d'avis de la liseuse, comptés à part. */
@@ -140,6 +160,12 @@ const MAX_DEVICE_BOOKS = 300;
 
 /** Livres envoyés avec un jeton par quart d'heure et par utilisateur, refus compris. */
 const MAX_PROVIDER_BOOKS = 300;
+
+/** Pages de la bibliothèque et demandes de livres, par quart d'heure et par utilisateur ; les couvertures ne comptent pas. */
+const MAX_LIBRARY_REQUESTS = 600;
+
+/** Requêtes par quart d'heure et par utilisateur, pour chacune des autres routes de la 1.6.1. */
+const MAX_DEVICE_REQUESTS = 120;
 
 /** Accusés de réception par quart d'heure et par utilisateur : un par synchronisation, deux si le précédent s'est perdu. */
 const MAX_RECEIPTS = 60;
@@ -186,6 +212,15 @@ export function createMarking(
   return new LibraryMarking({ epub: bookFiles(config, books), repo, isBackupRunning: () => serverBackups.running, ...options });
 }
 
+/** Correction de plusieurs livres, en pause pendant les sauvegardes du serveur. Ne démarre rien. */
+export function createBulkEditor(
+  { config, books, serverBackups }: Pick<AppDeps, 'config' | 'books' | 'serverBackups'>,
+  repo: BulkEditsRepo,
+  options: Pick<BulkEditorDeps, 'freeBytes' | 'waitMs'> = {},
+): BulkEditor {
+  return new BulkEditor({ epub: bookFiles(config, books), repo, isBackupRunning: () => serverBackups.running, ...options });
+}
+
 /** Gestionnaire de modules, dont les dépôts suivent le même import que `POST /provider/v1/books`. Ne démarre rien. */
 export function createModules(
   { config, users, books, progress }: Pick<AppDeps, 'config' | 'users' | 'books' | 'progress'>,
@@ -220,6 +255,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', sessions.requireSession());
   app.use('/api/books', createBooksRouter({ books, shelves, progress, inventories, access, reviews: deps.reviews, epub }));
   app.use('/api/books', createReadingRouter({ books, progress, booksDir: config.booksDir }));
+  app.use('/api/books', createHighlightsRouter({ books, annotations, highlights: deps.highlights }));
   app.use(
     '/api/books',
     createEnrichRouter({
@@ -231,6 +267,11 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use('/api/series', createSeriesRouter({ books, gaps: deps.gaps }));
   app.use('/api/duplicates', createDuplicatesRouter({ duplicates: deps.duplicates, books, shelves, progress, annotations, statistics, booksDir: config.booksDir }));
+  app.use('/api/bulk-edit', createBulkEditRouter({ editor: deps.bulkEditor }));
+  // Comptes à qui l'on peut montrer un livre : leur nom, rien de plus. Aucun dans la bibliothèque commune, où il n'y a rien à partager.
+  app.get('/api/share-accounts', (req, res) => {
+    res.json(config.libraryMode === 'shared' ? [] : users.listNames().filter(({ id }) => id !== req.user?.id));
+  });
   app.use('/api/shelves', createShelvesRouter({ shelves }));
   app.use('/api/trash', createTrashRouter({ books, purgeDeps, retentionDays: config.trashRetentionDays }));
   app.use('/api/provider-tokens', createProviderTokensRouter({ tokens: deps.providerTokens }));
@@ -306,6 +347,43 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use('/device/fonts', createDeviceFontsRouter({ config, users, access, fonts: deps.fonts, fontsDir: config.fontsDir, limiter }));
+  app.use(
+    '/device/library',
+    createDeviceLibraryRouter({
+      config,
+      users,
+      access,
+      library: deps.deviceLibrary,
+      books,
+      shelves,
+      coversDir: config.coversDir,
+      limiter,
+      uploadLimiter: deps.deviceLibraryLimiter ?? new AttemptLimiter(MAX_LIBRARY_REQUESTS),
+    }),
+  );
+  app.use(
+    '/device/positions',
+    createDevicePositionsRouter({ config, users, access, progress, limiter, uploadLimiter: deps.devicePositionsLimiter ?? new AttemptLimiter(MAX_DEVICE_REQUESTS) }),
+  );
+  app.use(
+    '/device/highlights',
+    createDeviceHighlightsRouter({
+      config,
+      users,
+      access,
+      highlights: deps.highlights,
+      limiter,
+      uploadLimiter: deps.deviceHighlightsLimiter ?? new AttemptLimiter(MAX_DEVICE_REQUESTS),
+    }),
+  );
+  app.use(
+    '/device/shelves',
+    createDeviceShelvesRouter({ config, users, access, shelves, limiter, uploadLimiter: deps.deviceShelvesLimiter ?? new AttemptLimiter(MAX_DEVICE_REQUESTS) }),
+  );
+  app.use(
+    '/device/marks',
+    createDeviceMarksRouter({ config, users, access, reviews: deps.reviews, limiter, uploadLimiter: deps.deviceMarksLimiter ?? new AttemptLimiter(MAX_DEVICE_REQUESTS) }),
+  );
   app.use(
     '/device/received',
     createReceiptsRouter({

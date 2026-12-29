@@ -24,6 +24,7 @@ const BOOK = {
   publisher: null,
   published_date: null,
   description: null,
+  tags: ['Fantastique'],
 };
 
 describe('formulaire de la fiche', () => {
@@ -85,5 +86,19 @@ describe('statut dans la grille', () => {
     expect(format.formatStatus('reading', progress)).toBe('En cours · 62\u00a0%');
     expect(format.formatStatus('reading', null)).toBe('En cours');
     expect(['to_read', 'read', 'archived'].map((status) => format.formatStatus(status, progress))).toEqual(['À lire', 'Lu', 'Archivé']);
+  });
+});
+
+describe('étiquettes saisies', () => {
+  it('se séparent d’une virgule, d’un point-virgule ou d’une fin de ligne, sans doublon', async () => {
+    const { addTags } = await load('tags.ts');
+    expect(addTags(['Mer'], ' mér ; Désert\nRoman,, roman ')).toEqual(['Mer', 'Désert', 'Roman']);
+    expect(addTags([], 'x'.repeat(120))[0]).toHaveLength(100);
+  });
+});
+
+describe('règle d’une étagère', () => {
+  it('se lit d’un coup d’œil', () => {
+    expect(format.formatShelfRule({ tags: ['Mer', 'Océan'], language: 'fr', rating: 4 })).toBe('Automatique : Mer ou Océan, Français, 4 étoiles et plus');
   });
 });

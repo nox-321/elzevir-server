@@ -1,6 +1,8 @@
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { PlainKey } from '../i18n/messages.js';
 import { LocalizedError, msg, type LocalizedText } from '../i18n/text.js';
+import { foldText } from '../lib/fold.js';
+import { cleanTag } from '../library/tags.js';
 import { readUrn, toUrn } from './identity.js';
 import { decodeEntities, normalizeIsbn, stripIsbnDecorations } from './normalize.js';
 import type { Author, OpfCreator, OpfEdits, OpfMetadata, OpfSeries } from './types.js';
@@ -276,6 +278,7 @@ export function parseOpf(xml: string): OpfMetadata {
     publisher: text(elementsOf(kids, 'publisher')[0]),
     date: text(publicationDate),
     description: text(elementsOf(kids, 'description')[0]),
+    subjects: elementsOf(kids, 'subject').map(elementText),
     series: extractSeries(kids, refines),
     coverHref: extractCoverHref(pkg, kids),
   };
@@ -393,6 +396,32 @@ function setAuthors(tree: OpfTree, dc: string, authors: Author[]): void {
     ensureNamespace(tree, 'opf', OPF_NAMESPACE);
     const created = makeElement(`${dc}:creator`, { 'opf:file-as': author.file_as, 'opf:role': 'aut' }, author.name);
     insertAfter(tree.kids, anchor, created);
+    anchor = created;
+  }
+}
+
+/** Un sujet qui dit déjà la bonne chose garde sa place, ses attributs et ses précisions ; un texte trop long pour une étiquette reste aussi. */
+function setTags(tree: OpfTree, dc: string, tags: string[]): void {
+  const missing = new Map(tags.map((tag) => [foldText(tag), tag]));
+  const wanted = new Map(missing);
+  const subjects = elementsOf(tree.kids, 'subject');
+  let anchor: XmlNode | undefined;
+  for (const node of subjects) {
+    const current = cleanTag(elementText(node));
+    const key = current === null ? '' : foldText(current);
+    const tag = wanted.get(key);
+    if (current !== null && tag === undefined) {
+      for (const related of refinesNodes(tree.kids, getAttr(node, 'id'))) removeNode(tree.kids, related);
+      removeNode(tree.kids, node);
+      continue;
+    }
+    if (tag !== undefined && tag !== current) setElementText(node, tag);
+    missing.delete(key);
+    anchor = node;
+  }
+  for (const tag of missing.values()) {
+    const created = makeElement(`${dc}:subject`, {}, tag);
+    insertAfter(tree.kids, anchor ?? lastDcElement(tree, dc), created);
     anchor = created;
   }
 }
@@ -544,6 +573,7 @@ export function rewriteOpf(xml: string, edits: OpfEdits): string {
   if (edits.publisher !== undefined) setSimple(tree, dc, 'publisher', edits.publisher);
   if (edits.publishedDate !== undefined) setSimple(tree, dc, 'date', edits.publishedDate);
   if (edits.description !== undefined) setSimple(tree, dc, 'description', edits.description);
+  if (edits.tags !== undefined) setTags(tree, dc, edits.tags);
   if (edits.series !== undefined) setSeries(tree, edits.series);
   if (edits.elzevirId !== undefined) setElzevirId(tree, dc, edits.elzevirId);
 

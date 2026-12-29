@@ -8,6 +8,7 @@ export type Route =
   | { kind: 'trash' }
   | { kind: 'corrections' }
   | { kind: 'duplicates' }
+  | { kind: 'offline' }
   | { kind: 'settings'; pairing?: true }
   | { kind: 'module'; moduleId: string }
   | { kind: 'book'; bookId: number }
@@ -28,6 +29,7 @@ export function parseRoute(pathname: string, search: string): Route {
   if (pathname === '/trash') return { kind: 'trash' };
   if (pathname === CORRECTIONS_PATH) return { kind: 'corrections' };
   if (pathname === DUPLICATES_PATH) return { kind: 'duplicates' };
+  if (pathname === OFFLINE_PATH) return { kind: 'offline' };
   if (pathname === '/settings') {
     return new URLSearchParams(search).get('open') === 'pairing' ? { kind: 'settings', pairing: true } : { kind: 'settings' };
   }
@@ -44,6 +46,9 @@ export const CORRECTIONS_PATH = '/corrections';
 
 /** Livres qui semblent être le même, à fusionner ou à garder séparés. */
 export const DUPLICATES_PATH = '/duplicates';
+
+/** Livres gardés sur cet appareil. */
+export const OFFLINE_PATH = '/offline';
 
 /** Réglages, avec l'association d'une liseuse dépliée. */
 export const PAIRING_PATH = '/settings?open=pairing';
@@ -97,6 +102,8 @@ export function pageTitle(route: Route, moduleTitle?: string): string {
       return t('page.corrections');
     case 'duplicates':
       return t('page.duplicates');
+    case 'offline':
+      return t('page.offline');
     case 'settings':
       return t('page.settings');
     case 'module':

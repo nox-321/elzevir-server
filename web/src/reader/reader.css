@@ -374,3 +374,100 @@ button.toc-item:hover {
 .comic-bar .btn-plain:disabled {
   opacity: 0.35;
 }
+
+/* Surlignages */
+
+.selection-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.color-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.color-dot::before {
+  width: 26px;
+  height: 26px;
+  content: '';
+  background: var(--dot);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.color-dot:has(input:checked)::before {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.color-dot:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.color-choice {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.highlight-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.highlight-quote {
+  max-height: 30vh;
+  margin: 0;
+  padding-left: 0.75rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  border-left: 4px solid var(--dot);
+}
+
+.reader-highlight {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.5rem 0;
+}
+
+.reader-highlight + .reader-highlight {
+  border-top: 1px solid var(--border);
+}
+
+.reader-highlight .toc-item {
+  display: block;
+  padding-left: 0.75rem;
+  border-left: 4px solid var(--dot);
+  border-radius: 0;
+}
+
+.reader-highlight-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.reader-highlight-note {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}

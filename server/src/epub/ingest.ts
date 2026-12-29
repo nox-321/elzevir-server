@@ -136,6 +136,7 @@ async function ingest(ctx: EpubContext, input: IngestInput, findFormat: (input: 
       publisher: book.publisher,
       published_date: book.publishedDate,
       description: book.description,
+      tags: book.tags,
       format,
       reading_direction: readingDirection,
       file_path: fileName,

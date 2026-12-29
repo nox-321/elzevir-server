@@ -23,6 +23,9 @@ const accountSchema = z
     date_format: z.enum(DATE_FORMATS),
     time_format: z.enum(TIME_FORMATS),
     auto_next_volume: z.boolean(),
+    highlights_to_device: z.boolean(),
+    shelves_to_device: z.boolean(),
+    marks_to_device: z.boolean(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
@@ -50,6 +53,9 @@ function toPublicUser(user: UserRecord, libraryMode: LibraryMode): Record<string
     date_format: user.date_format,
     time_format: user.time_format,
     auto_next_volume: user.auto_next_volume === 1,
+    highlights_to_device: user.highlights_to_device === 1,
+    shelves_to_device: user.shelves_to_device === 1,
+    marks_to_device: user.marks_to_device === 1,
     must_change_password: user.must_change_password === 1,
     library_mode: libraryMode,
     server_version: SERVER_VERSION,

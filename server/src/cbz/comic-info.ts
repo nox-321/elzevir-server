@@ -1,18 +1,20 @@
 import { setInComment } from '../epub/identity.js';
 import { planNormalization, splitAuthorName } from '../epub/normalize.js';
+import { foldText } from '../lib/fold.js';
 import type { BookFields } from '../repos/books.js';
-import { MAX_VOLUME, parseComicInfo, readMetadata, readNames, type Fields } from './metadata.js';
+import { MAX_VOLUME, TAG_FIELDS, parseComicInfo, readMetadata, readNames, readTagField, type Fields } from './metadata.js';
 
 /** Champs d'une fiche qui vont dans `ComicInfo.xml` : tous, sauf ceux qui ne servent qu'au tri. */
 export type ComicDetails = Omit<BookFields, 'sort_title' | 'authors'> & { authors: string[] };
 
 export function comicDetails(book: BookFields): ComicDetails {
-  const { title, series, series_index, language, isbn, publisher, published_date, description } = book;
-  return { title, series, series_index, language, isbn, publisher, published_date, description, authors: book.authors.map(({ name }) => name) };
+  const { title, series, series_index, language, isbn, publisher, published_date, description, tags } = book;
+  return { title, series, series_index, language, isbn, publisher, published_date, description, tags: tags ?? null, authors: book.authors.map(({ name }) => name) };
 }
 
 export function sameDetails(a: ComicDetails, b: ComicDetails): boolean {
-  return (Object.keys(a) as Array<keyof ComicDetails>).every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  // `tags` manque dans une fiche enregistrée avant la 1.6.1.
+  return (Object.keys(a) as Array<keyof ComicDetails>).every((key) => JSON.stringify(a[key] ?? null) === JSON.stringify(b[key] ?? null));
 }
 
 /** Ordre du schéma de ComicInfo : un élément ajouté y prend sa place. */
@@ -46,6 +48,22 @@ function authorChanges(fields: Fields, authors: string[], changes: Changes): voi
   if (wantedPencillers.join() !== pencillers.join()) changes.set('Penciller', joinNames(wantedPencillers));
 }
 
+/** Un genre reste un genre ; une étiquette nouvelle est écrite dans `Tags`. La virgule, qui y sépare les étiquettes, devient une espace. */
+function tagChanges(fields: Fields, tags: string[], changes: Changes): void {
+  const missing = new Map(tags.map((tag) => [foldText(tag.replace(/\s*[,;]+\s*/g, ' ').trim()), tag]));
+  const wanted = new Map(missing);
+  const kept = TAG_FIELDS.map((name) => {
+    const inFile = readTagField(fields, name);
+    const result = inFile.flatMap((tag) => wanted.get(foldText(tag)) ?? []);
+    for (const tag of inFile) missing.delete(foldText(tag));
+    return { name, inFile, result };
+  });
+  for (const { name, inFile, result } of kept) {
+    const next = joinNames(name === 'Tags' ? [...result, ...missing.values()] : result);
+    if (next !== joinNames(inFile)) changes.set(name, next);
+  }
+}
+
 function planChanges(fields: Fields, wanted: ComicDetails): Changes {
   const raw = readMetadata(fields);
   const { book } = planNormalization(raw, '');
@@ -68,6 +86,7 @@ function planChanges(fields: Fields, wanted: ComicDetails): Changes {
   if (book.publisher !== wanted.publisher) changes.set('Publisher', wanted.publisher);
   if (book.language !== wanted.language) changes.set('LanguageISO', wanted.language);
   if (book.isbn !== wanted.isbn) changes.set('GTIN', wanted.isbn);
+  if (wanted.tags) tagChanges(fields, wanted.tags, changes);
   return changes;
 }
 

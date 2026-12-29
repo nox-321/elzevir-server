@@ -142,3 +142,17 @@ describe('mise en forme', () => {
     expect([0, 1, 3].map(format.formatBookCount)).toEqual(['0 livre', '1 livre', '3 livres']);
   });
 });
+
+describe('partage de plusieurs livres', () => {
+  it('ne reprend que ceux qu’il change ; avec des comptes choisis, on ne sait pas d’ici', () => {
+    const books = [
+      { id: 1, can_share: true, shared: false, shared_with: 0 },
+      { id: 2, can_share: true, shared: true, shared_with: 0 },
+      { id: 3, can_share: true, shared: true, shared_with: 2 },
+      { id: 4, can_share: false, shared: false, shared_with: 0 },
+    ];
+    const concerned = (share: unknown) => selection.concernedBooks({ kind: 'share', share }, books).map(({ id }: { id: number }) => id);
+    expect([concerned('all'), concerned([]), concerned([7])]).toEqual([[1, 3], [2, 3], [1, 2, 3]]);
+    expect(selection.bulkMessage({ kind: 'share', share: [7] }, 2, 2)).toBe('2 livres partagés avec les comptes choisis');
+  });
+});

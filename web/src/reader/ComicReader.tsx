@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, typ
 import { api, type BookDetail, type ComicLocator } from '../api';
 import { ChevronIcon, CloseIcon, SettingsIcon } from '../components/Icons';
 import { useTranslate } from '../i18n/useTranslate';
+import { pendingPosition } from '../offline/books';
+import { withPending } from '../offline/positions';
 import { bookPath } from '../routes';
 import { chooseComicStart, clampPage, comicCommandForKey, swipeSide, type ComicStart } from './comicPosition';
 import { loadComicSettings, saveComicSettings, withDirection, type ComicSettings } from './comicSettings';
@@ -26,7 +28,7 @@ export function ComicReader({ book }: { book: Comic }) {
     setStatus({ kind: 'loading' });
     Promise.all([api.comicPageCount(book.id), api.comicState(book.id)]).then(
       ([count, state]) => {
-        if (current) setOpened({ count, start: chooseComicStart(state, count) });
+        if (current) setOpened({ count, start: chooseComicStart(withPending(state, pendingPosition(book.id)), count) });
       },
       (error: unknown) => {
         if (current) setStatus(statusOfError(error));

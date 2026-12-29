@@ -8,7 +8,7 @@ import { focusById } from '../focus';
 import { formatAuthors, formatDuration, formatFileSize, formatSeries, formatSqlDate, formatStatus } from '../format';
 import { useLanguage, useTranslate } from '../i18n/useTranslate';
 import { bookPath } from '../routes';
-import { isReceived } from '../sharing';
+import { givenTo, isReceived } from '../sharing';
 
 interface DuplicatesScreenProps {
   onNavigate: (path: string) => void;
@@ -257,7 +257,7 @@ function DuplicateDetails({ book }: { book: DuplicateBook }) {
       <span>{history.join(' · ')}</span>
       <span className="muted">{file.join(' · ')}</span>
       {book.shelves.length > 0 && <span className="muted">{book.shelves.map(({ name }) => name).join(', ')}</span>}
-      {book.shared && <span className="muted">{t('detail.given')}</span>}
+      {book.shared && <span className="muted">{givenTo(book)}</span>}
     </span>
   );
 }

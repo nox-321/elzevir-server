@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, api, formatError, type AccountSettings, type Book, type UserSession } from './api';
 import { MainNav } from './components/MainNav';
 import { Notice, type NoticeData, type Notify } from './components/Notice';
 import { setDateTimeFormats } from './dateFormats';
 import { setLanguageChoice } from './i18n/language';
 import { useTranslate } from './i18n/useTranslate';
+import { eraseAccount, eraseBooks, getOffline, onOfflineEvent, openAccount, refreshBooks, subscribeToOffline, syncPositions } from './offline/books';
+import { OfflineBanner } from './components/OfflineBanner';
 import { IN_APP_STATE, isInApp, NO_LAYERS, parseLayers, type Layers, type LibraryPanel } from './layers';
 import { canOpenPanel } from './modulePanel';
 import { bookPath, editPath, enrichPath, libraryPath, PAIRING_PATH, pageTitle, parseRoute, type Route } from './routes';
@@ -17,6 +19,7 @@ import { HighlightsScreen } from './screens/HighlightsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ModuleScreen } from './screens/ModuleScreen';
+import { OfflineScreen } from './screens/OfflineScreen';
 import { PasswordChangeScreen } from './screens/PasswordChangeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShelvesScreen } from './screens/ShelvesScreen';
@@ -45,7 +48,8 @@ export function App() {
   const t = useTranslate();
   const [user, setUser] = useState<UserSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [bootError, setBootError] = useState<{ message: string; isOffline: boolean } | null>(null);
+  const offline = useSyncExternalStore(subscribeToOffline, getOffline);
   const [view, setView] = useState<View>(currentView);
   const { route, layers } = view;
   const viewRef = useRef(view);
@@ -63,6 +67,7 @@ export function App() {
   const openSession = useCallback((account: UserSession) => {
     setDateTimeFormats(account);
     setUser(account);
+    void openAccount(account.id).then(refreshBooks);
   }, []);
 
   const checkSession = useCallback(async () => {
@@ -73,8 +78,9 @@ export function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
+        void eraseBooks();
       } else {
-        setBootError(formatError(err));
+        setBootError({ message: formatError(err), isOffline: err instanceof ApiError && (err.status === 0 || err.status >= 502) });
       }
     } finally {
       setCheckingSession(false);
@@ -102,6 +108,14 @@ export function App() {
     setNotice({ key: noticeKeyRef.current, kind, message, ...(onAction ? { onAction } : {}), ...(actionLabel ? { actionLabel } : {}) });
   }, []);
   const dismissNotice = useCallback(() => setNotice(null), []);
+
+  const isSignedIn = user !== null;
+  useEffect(() => {
+    if (!isSignedIn) return;
+    const refresh = () => void refreshBooks();
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [isSignedIn]);
 
   const showView = useCallback((next: View) => {
     if (screenKey(viewRef.current.route) !== screenKey(next.route)) {
@@ -131,12 +145,24 @@ export function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [showView]);
 
+  useEffect(
+    () =>
+      onOfflineEvent((event) => {
+        if (event.kind === 'signed-out') handleUnauthorizedRef.current();
+        else if (event.kind === 'ready') notify('info', t('offline.kept', { title: event.title }));
+        else notify('error', event.message);
+      }),
+    [notify, t],
+  );
+
   const signedOut = !user;
   const mustChangePassword = user?.must_change_password === true;
   const screen = screenKey(route);
   const handleUnauthorized = useCallback(() => {
     setUser(null);
+    void eraseBooks();
   }, []);
+  const handleUnauthorizedRef = useRef(handleUnauthorized);
   const adminId = user?.role === 'admin' && !mustChangePassword ? user.id : null;
   const serverModules = useServerModules(adminId, screen, handleUnauthorized);
   const openModule = route.kind === 'module' ? serverModules.modules?.find(({ id }) => id === route.moduleId) : undefined;
@@ -256,10 +282,12 @@ export function App() {
   async function handleLogout() {
     setLoggingOut(true);
     try {
+      await syncPositions();
       await api.logout();
     } catch {
       // Déconnexion locale même si la session a déjà expiré.
     } finally {
+      await eraseAccount();
       setLoggingOut(false);
       setUser(null);
       navigateToLibrary();
@@ -274,13 +302,21 @@ export function App() {
     );
   }
 
+  if (bootError?.isOffline && offline.books.some(({ ready }) => ready)) {
+    return (
+      <main className="container main-content">
+        <OfflineScreen onRetry={() => void checkSession()} />
+      </main>
+    );
+  }
+
   if (bootError) {
     return (
       <main className="login-page">
         <section className="login-box">
           <h1 className="login-title">Elzevir</h1>
           <p className="form-error" role="alert">
-            {bootError}
+            {bootError.message}
           </p>
           <button type="button" className="btn btn-primary login-submit" onClick={() => void checkSession()}>
             {t('common.retry')}
@@ -311,6 +347,7 @@ export function App() {
       {!layers.selecting && <MainNav route={route} modules={serverModules.modules} onNavigate={navigate} />}
 
       <main className={`container main-content${moduleTitle === undefined ? '' : ' main-content--module'}`} ref={mainRef} tabIndex={-1}>
+        <OfflineBanner hidden={route.kind === 'offline'} onNavigate={navigate} />
         {route.kind === 'book' ? (
           <BookDetailScreen
             bookId={route.bookId}
@@ -352,6 +389,8 @@ export function App() {
           <CorrectionsScreen onNavigate={navigate} notify={notify} onUnauthorized={handleUnauthorized} />
         ) : route.kind === 'duplicates' ? (
           <DuplicatesScreen onNavigate={navigate} notify={notify} onUnauthorized={handleUnauthorized} />
+        ) : route.kind === 'offline' ? (
+          <OfflineScreen onBack={() => goBack('/settings')} />
         ) : route.kind === 'settings' ? (
           <SettingsScreen
             user={user}

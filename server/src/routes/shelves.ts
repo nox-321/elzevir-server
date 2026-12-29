@@ -1,11 +1,14 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { normalizeLanguage } from '../epub/normalize.js';
+import { BOOK_FORMATS } from '../formats.js';
 import type { PlainKey } from '../i18n/messages.js';
 import { issueKey } from '../i18n/text.js';
 import { HttpError } from '../lib/errors.js';
 import { parseWith } from '../lib/validate.js';
+import { BOOK_STATUSES } from '../repos/books.js';
 import type { ShelvesRepo } from '../repos/shelves.js';
-import { toPublicBook } from './books.js';
+import { tagList, toPublicBook } from './books.js';
 
 function userId(req: Request): number {
   if (!req.user) throw new HttpError(401, 'auth.required');
@@ -18,7 +21,26 @@ function parseIdParam(raw: string | string[] | undefined, notFound: PlainKey): n
   return id;
 }
 
+const given = z.string().trim().min(1).max(200);
+
+/** Règle d'une étagère automatique : au moins un critère. */
+const ruleSchema = z
+  .strictObject({
+    tags: tagList.refine((tags) => tags.length > 0),
+    author: given,
+    series: given,
+    language: given
+      .refine((value) => normalizeLanguage(value) !== null, { message: issueKey('validation.language') })
+      .transform((value) => normalizeLanguage(value) ?? value),
+    status: z.enum(BOOK_STATUSES),
+    format: z.enum(BOOK_FORMATS),
+    rating: z.number().int().min(1).max(5),
+  })
+  .partial()
+  .refine((rule) => Object.values(rule).some((value) => value !== undefined), { message: issueKey('validation.shelfRuleEmpty') });
+
 const createShelfSchema = z.strictObject({
+  rule: ruleSchema.nullish(),
   name: z.string().trim().min(1, issueKey('validation.shelfNameEmpty')).max(60, issueKey('validation.shelfNameTooLong')),
 });
 
@@ -26,6 +48,7 @@ const patchShelfSchema = z
   .strictObject({
     name: z.string().trim().min(1, issueKey('validation.shelfNameEmpty')).max(60, issueKey('validation.shelfNameTooLong')),
     position: z.number().int().min(0).max(1_000_000),
+    rule: ruleSchema,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
@@ -52,8 +75,8 @@ export function createShelvesRouter({ shelves }: ShelvesRouterDeps): Router {
   });
 
   router.post('/', (req, res) => {
-    const { name } = parseWith(createShelfSchema, req.body);
-    const created = shelves.create(userId(req), name);
+    const { name, rule } = parseWith(createShelfSchema, req.body);
+    const created = shelves.create(userId(req), name, rule ?? null);
     res.status(201).json(created);
   });
 
@@ -63,6 +86,7 @@ export function createShelvesRouter({ shelves }: ShelvesRouterDeps): Router {
     const patch = {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.position !== undefined ? { position: input.position } : {}),
+      ...(input.rule !== undefined ? { rule: input.rule } : {}),
     };
     const updated = shelves.update(userId(req), id, patch);
     if (!updated) throw new HttpError(404, 'shelf.notFound');

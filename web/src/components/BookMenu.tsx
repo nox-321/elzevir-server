@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { BOOK_STATUS_LIST, type BookStatus, type ListedBook, type ShelfSummary } from '../api';
-import { BackIcon, CheckIcon, DeviceIcon, LibraryIcon, PencilIcon, ReadingIcon, ShareIcon, ShelfIcon, TrashIcon } from './Icons';
+import { BackIcon, CheckIcon, DeviceIcon, DownloadIcon, LibraryIcon, PencilIcon, ReadingIcon, ShareIcon, ShelfIcon, TrashIcon } from './Icons';
 import { useTranslate } from '../i18n/useTranslate';
+import { canKeep, dropBook, getOffline, keepBook, subscribeToOffline } from '../offline/books';
 import { readPath } from '../routes';
 import { asksDevice, SEND_LABELS, sendState, type SendChoice, type SendOptions } from '../sending';
-import { trashConsequence, unshareConsequence } from '../sharing';
+import { trashConsequence } from '../sharing';
 import { ShelfCreateForm } from './ShelfCreateForm';
 
 export interface BookMenuActions {
@@ -13,7 +14,7 @@ export interface BookMenuActions {
   onToggleShelf: (shelf: ShelfSummary, isMember: boolean) => void;
   onCreateShelf: (name: string) => void;
   onEdit: () => void;
-  onShare: (shared: boolean) => void;
+  onShare: () => void;
   onTrash: () => void;
 }
 
@@ -29,7 +30,7 @@ interface BookMenuProps extends BookMenuActions {
   onClose: (restoreFocus: boolean) => void;
 }
 
-type View = 'main' | 'status' | 'shelves' | 'unshare' | 'trash';
+type View = 'main' | 'status' | 'shelves' | 'trash';
 
 const TRIGGER_SELECTOR = '.book-menu-trigger';
 
@@ -98,6 +99,12 @@ export function BookMenu({ book, sending, shelves, move, onClose, onChooseDevice
     items[target]?.focus();
   }
 
+  const isKept = useSyncExternalStore(subscribeToOffline, getOffline).books.some(({ id }) => id === book.id);
+  function toggleOffline() {
+    void (isKept ? dropBook(book.id) : keepBook(book));
+    onClose(true);
+  }
+
   const back = (
     <button type="button" role="menuitem" className="menu-item menu-item--back" onClick={() => setView('main')}>
       <BackIcon />
@@ -105,23 +112,22 @@ export function BookMenu({ book, sending, shelves, move, onClose, onChooseDevice
     </button>
   );
 
-  if (view === 'trash' || view === 'unshare') {
-    const trashing = view === 'trash';
-    const consequence = trashing ? trashConsequence(book) : unshareConsequence(book);
+  if (view === 'trash') {
+    const consequence = trashConsequence(book);
     return (
       <div
         ref={menuRef}
         className="book-menu"
         role="group"
-        aria-label={t(trashing ? 'book.trashNamed' : 'book.unshareNamed', { title: book.title })}
+        aria-label={t('book.trashNamed', { title: book.title })}
       >
-        <p className="menu-question">{t(trashing ? 'book.trashQuestion' : 'book.unshareQuestion')}</p>
+        <p className="menu-question">{t('book.trashQuestion')}</p>
         {consequence && <p className="menu-detail">{t(consequence)}</p>}
         <button type="button" className="menu-item" onClick={() => setView('main')}>
           {t('common.cancel')}
         </button>
-        <button type="button" className="menu-item menu-item--danger" onClick={trashing ? actions.onTrash : () => actions.onShare(false)}>
-          {trashing && <TrashIcon />}
+        <button type="button" className="menu-item menu-item--danger" onClick={actions.onTrash}>
+          <TrashIcon />
           {t('common.confirm')}
         </button>
       </div>
@@ -160,6 +166,12 @@ export function BookMenu({ book, sending, shelves, move, onClose, onChooseDevice
             <ReadingIcon />
             {t('book.read')}
           </a>
+          {canKeep && (
+            <button type="button" role="menuitem" className="menu-item" onClick={toggleOffline}>
+              <DownloadIcon />
+              {t(isKept ? 'offline.remove' : 'offline.keep')}
+            </button>
+          )}
           <button type="button" role="menuitem" className="menu-item" onClick={() => setView('status')}>
             <LibraryIcon />
             {t('book.changeStatus')}
@@ -175,14 +187,9 @@ export function BookMenu({ book, sending, shelves, move, onClose, onChooseDevice
             </button>
           )}
           {book.can_share && (
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => (book.shared ? setView('unshare') : actions.onShare(true))}
-            >
+            <button type="button" role="menuitem" className="menu-item" aria-haspopup="dialog" onClick={actions.onShare}>
               <ShareIcon />
-              {t(book.shared ? 'book.unshare' : 'book.share')}
+              {t('book.share')}
             </button>
           )}
           {book.can_delete && (

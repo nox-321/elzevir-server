@@ -1,4 +1,4 @@
-import type { BookFormat, BookSort, BookStatus, DeviceFilter, RatingFilter, SeriesSummary, ShareFilter, ShelfSummary } from '../api';
+import type { BookFormat, BookSort, BookStatus, DeviceFilter, RatingFilter, SeriesSummary, ShareFilter, ShelfSummary, TagSummary } from '../api';
 import { useTranslate } from '../i18n/useTranslate';
 import { countGaps } from '../series';
 import type { ViewMode } from './BookCard';
@@ -20,6 +20,9 @@ interface FilterPanelProps {
   series: string;
   seriesList: readonly SeriesSummary[];
   onSeriesChange: (series: string) => void;
+  tag: string;
+  tags: readonly TagSummary[];
+  onTagChange: (tag: string) => void;
   shelfId: number | null;
   shelves: readonly ShelfSummary[];
   onShelfChange: (shelfId: number | null) => void;
@@ -110,6 +113,18 @@ export function FilterPanel(props: FilterPanelProps) {
             <option key={entry.series} value={entry.series}>
               {entry.series} ({entry.count})
               {entry.missing.length > 0 && ` · ${t('gaps.count', { count: countGaps(entry.missing) })}`}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="filter-group">
+        <label htmlFor="tag-filter">{t('filters.tag')}</label>
+        <select id="tag-filter" value={props.tag} onChange={(event) => props.onTagChange(event.target.value)}>
+          <option value="">{t('filters.allTags')}</option>
+          {props.tags.map(({ tag, count }) => (
+            <option key={tag} value={tag}>
+              {tag} ({count})
             </option>
           ))}
         </select>

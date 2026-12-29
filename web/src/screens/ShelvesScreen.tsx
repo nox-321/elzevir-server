@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, api, formatError, type ShelfSummary } from '../api';
+import { ApiError, api, formatError, type ShelfRule, type ShelfSummary } from '../api';
 import { ConfirmActions } from '../components/ConfirmActions';
 import { PencilIcon, ShelfIcon, TrashIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
+import { ShelfRuleFields } from '../components/ShelfRuleFields';
 import { focusById } from '../focus';
-import { formatBookCount } from '../format';
+import { formatBookCount, formatShelfRule } from '../format';
 import { useTranslate } from '../i18n/useTranslate';
 
 interface ShelvesScreenProps {
@@ -19,7 +20,9 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   /** Étagère en cours de modification ; une seule à la fois. */
-  const [active, setActive] = useState<{ id: number; mode: 'rename' | 'delete'; name: string } | null>(null);
+  const [active, setActive] = useState<{ id: number; mode: 'rename' | 'delete'; name: string; rule: ShelfRule | null } | null>(null);
+  /** Règle de l'étagère à créer ; `null` : rangée à la main. */
+  const [newRule, setNewRule] = useState<ShelfRule | null>(null);
   const [busy, setBusy] = useState(false);
 
   const handleError = useCallback(
@@ -58,7 +61,7 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
 
   function open(shelf: ShelfSummary, mode: 'rename' | 'delete') {
     setError(null);
-    setActive({ id: shelf.id, mode, name: shelf.name });
+    setActive({ id: shelf.id, mode, name: shelf.name, rule: shelf.rule });
   }
 
   function close() {
@@ -75,23 +78,32 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
       setError(t('shelves.nameEmpty'));
       return;
     }
+    if (newRule && Object.keys(newRule).length === 0) {
+      setError(t('shelves.ruleEmpty'));
+      return;
+    }
     void run(async () => {
-      const created = await api.createShelf(name);
+      const created = await api.createShelf(name, newRule);
       setShelves((prev) => [...(prev ?? []), created]);
       setNewName('');
+      setNewRule(null);
       notify('info', t('shelves.created', { name: created.name }));
     });
   }
 
-  function handleRename(event: FormEvent<HTMLFormElement>, shelfId: number, rawName: string) {
+  function handleRename(event: FormEvent<HTMLFormElement>, shelfId: number, rawName: string, rule: ShelfRule | null) {
     event.preventDefault();
     const name = rawName.trim();
     if (!name) {
       setError(t('shelves.nameEmpty'));
       return;
     }
+    if (rule && Object.keys(rule).length === 0) {
+      setError(t('shelves.ruleEmpty'));
+      return;
+    }
     void run(async () => {
-      const updated = await api.updateShelf(shelfId, { name });
+      const updated = await api.updateShelf(shelfId, { name, ...(rule ? { rule } : {}) });
       setShelves((prev) => prev && prev.map((shelf) => (shelf.id === updated.id ? updated : shelf)));
       close();
     });
@@ -114,14 +126,21 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
       </h1>
 
       {shelves !== null && (
-        <form className="shelf-create-form" onSubmit={handleCreate}>
-          <label className="field">
-            <span>{t('shelves.new')}</span>
-            <input type="text" maxLength={60} value={newName} onChange={(event) => setNewName(event.target.value)} />
+        <form className="shelf-new" onSubmit={handleCreate}>
+          <div className="shelf-create-form">
+            <label className="field">
+              <span>{t('shelves.new')}</span>
+              <input type="text" maxLength={60} value={newName} onChange={(event) => setNewName(event.target.value)} />
+            </label>
+            <button type="submit" className="btn btn-primary">
+              {t('shelves.create')}
+            </button>
+          </div>
+          <label className="check-row">
+            <input type="checkbox" checked={newRule !== null} onChange={(event) => setNewRule(event.target.checked ? {} : null)} />
+            <span>{t('shelves.automatic')}</span>
           </label>
-          <button type="submit" className="btn btn-primary">
-            {t('shelves.create')}
-          </button>
+          {newRule && <ShelfRuleFields id="new-rule" rule={newRule} onChange={setNewRule} />}
         </form>
       )}
 
@@ -152,7 +171,7 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
                 {active && mode === 'rename' ? (
                   <form
                     className="shelf-rename-form"
-                    onSubmit={(event) => handleRename(event, shelf.id, active.name)}
+                    onSubmit={(event) => handleRename(event, shelf.id, active.name, active.rule)}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') close();
                     }}
@@ -167,6 +186,7 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
                         onChange={(event) => setActive({ ...active, name: event.target.value })}
                       />
                     </label>
+                    {active.rule && <ShelfRuleFields id={`rule-${shelf.id}`} rule={active.rule} onChange={(rule) => setActive({ ...active, rule })} />}
                     <div className="shelf-rename-actions">
                       <button type="button" className="btn" onClick={close}>
                         {t('common.cancel')}
@@ -183,13 +203,14 @@ export function ShelvesScreen({ onOpenShelf, notify, onUnauthorized }: ShelvesSc
                       <span className="shelf-text">
                         <span className="shelf-name">{shelf.name}</span>
                         <span className="muted">{formatBookCount(shelf.book_count)}</span>
+                        {shelf.rule && <span className="muted">{formatShelfRule(shelf.rule)}</span>}
                       </span>
                     </button>
                     <button
                       type="button"
                       id={`shelf-rename-${shelf.id}`}
                       className="btn-plain shelf-action"
-                      aria-label={t('shelves.renameNamed', { name: shelf.name })}
+                      aria-label={t(shelf.rule ? 'shelves.editNamed' : 'shelves.renameNamed', { name: shelf.name })}
                       onClick={() => open(shelf, 'rename')}
                     >
                       <PencilIcon size={20} />

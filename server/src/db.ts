@@ -2,6 +2,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, r
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { foldText } from './lib/fold.js';
 
 export type Db = Database.Database;
 
@@ -131,6 +132,7 @@ export function openDatabase(databasePath: string, migrationsDir = MIGRATIONS_DI
     listPendingMigrations(db, migrationsDir); // Avant toute écriture, passage en WAL compris : refuse une base trop ancienne.
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
+    db.function('fold', { deterministic: true }, (value: unknown) => (typeof value === 'string' ? foldText(value) : ''));
     runMigrations(db, migrationsDir, databasePath);
   } catch (error) {
     db.close();

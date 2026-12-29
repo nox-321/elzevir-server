@@ -6,6 +6,7 @@ import path from 'node:path';
 /**
  * Marque la bibliothèque, ou corrige un livre, et tue ce processus (SIGKILL) juste avant l'étape voulue :
  * `mark-crash.ts <dossier> <étape> [<compte> <livre> <fiche>]`. Une étape est un appel qui écrit, dans un fichier ou dans la base.
+ * `lot <compte> {ids, changes}` : corrige plusieurs livres.
  * S'il n'y en a pas autant, le travail va au bout et le processus se termine normalement.
  */
 const [dataDir = '', stop, owner, id, patch = '{}'] = process.argv.slice(2);
@@ -56,7 +57,14 @@ for (const name of ['beginEpubWrite', 'endEpubWrite', 'beginCbzWrite', 'endCbzWr
 const db = openDatabase(path.join(dataDir, 'elzevir.db'));
 const folder = (name: string): string => path.join(dataDir, name);
 const epub = { tmpDir: folder('tmp'), booksDir: folder('books'), coversDir: folder('covers'), books: new BooksRepo(db) };
-if (owner === undefined) {
+if (owner === 'lot') {
+  const { BulkEditsRepo } = await import('../../src/repos/bulk-edits.js');
+  const { BulkEditor } = await import('../../src/library/bulk-edit.js');
+  const { ids, changes } = JSON.parse(patch) as { ids: number[]; changes: object };
+  const editor = new BulkEditor({ epub, repo: new BulkEditsRepo(db), isBackupRunning: () => false, freeBytes: async () => Infinity });
+  editor.start(Number(id), ids, changes);
+  while (editor.overview(Number(id))?.state === 'running') await new Promise((resolve) => setTimeout(resolve, 5));
+} else if (owner === undefined) {
   const marking = new LibraryMarking({ epub, repo: new MarkingRepo(db), isBackupRunning: () => false, freeBytes: async () => Infinity });
   marking.start();
   while (marking.overview(1).run?.state === 'running') await new Promise((resolve) => setTimeout(resolve, 5));

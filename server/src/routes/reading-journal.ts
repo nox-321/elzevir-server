@@ -7,7 +7,7 @@ import { HttpError } from '../lib/errors.js';
 import { escapeMarkdown, markdownLines } from '../lib/markdown.js';
 import { slugify } from '../lib/slug.js';
 import { parseWith } from '../lib/validate.js';
-import type { AnnotationsRepo } from '../repos/annotations.js';
+import type { AnnotationsRepo, PlacedAnnotation } from '../repos/annotations.js';
 import type { BooksRepo } from '../repos/books.js';
 import type { StatisticsRepo } from '../repos/statistics.js';
 import { userId } from './books.js';
@@ -64,6 +64,12 @@ const annotationsSchema = z.strictObject({
                 .refine((value) => isDay(value.slice(0, 10)), { message: issueKey('annotations.date') })
                 .nullish()
                 .transform((value) => value ?? null),
+              // Depuis le module 1.6.1 : de quoi le retrouver dans le livre, et l'identifiant de celui du site dont il est la copie.
+              pos0: text(2_000),
+              pos1: text(2_000),
+              color: text(20),
+              drawer: text(20),
+              id: text(64),
             }),
           )
           .max(MAX_ANNOTATIONS),
@@ -159,7 +165,8 @@ export function createAnnotationsRouter({ annotations, books, defaultLanguage }:
   router.get('/', (req, res) => {
     const { offset, limit, ...filter } = parseWith(pageSchema, req.query);
     const { items, books: found, only } = find(req, filter);
-    const page = items.slice(offset, offset + limit);
+    // Les positions ne servent qu'au lecteur.
+    const page = items.slice(offset, offset + limit).map(({ cfi: _cfi, pos0: _pos0, pos1: _pos1, ...item }: PlacedAnnotation) => item);
     const shown = new Set(page.map((item) => item.book_id));
     res.json({
       total: items.length,

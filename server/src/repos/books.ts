@@ -11,6 +11,7 @@ import {
   cancelSend, lastSendChoice, mapQueuedAt, mapSendTargets, offeredTo, queueSend, queuedAt, recordArrival, saveSendChoice,
   type DeviceView, type SendTarget,
 } from './sends.js';
+import { SHELF_ORDER, SHELVED } from './shelved.js';
 import { findRemoval, liftRemovals, liftRestored, rememberFile, rememberRemovals, rememberRights, type ReceivedFile } from './removals.js';
 
 export const BOOK_STATUSES = ['to_read', 'reading', 'read', 'archived'] as const;
@@ -22,7 +23,7 @@ export type ShareFilter = (typeof SHARE_FILTERS)[number];
 
 const SHARE_CONDITIONS: Record<ShareFilter, string> = {
   received: 'b.held = 0',
-  given: 'b.held = 1 AND b.shared = 1',
+  given: 'b.held = 1 AND (b.shared = 1 OR b.chosen_shares > 0)',
 };
 
 /** `pending` : marqué, pas encore parti ; il peut aussi être `present`, si on le renvoie. */
@@ -52,6 +53,8 @@ export interface BookRow {
   publisher: string | null;
   published_date: string | null;
   description: string | null;
+  /** `null` : pas encore lues dans le fichier. */
+  tags_json: string | null;
   file_path: string;
   file_hash_md5: string;
   file_size: number;
@@ -78,8 +81,10 @@ export interface BookRow {
   rating: number | null;
   /** Détenu par ce compte, hors corbeille ; sinon il ne fait que le voir. */
   held: number;
-  /** Partagé par ce compte. */
+  /** Partagé par ce compte avec tous les autres. */
   shared: number;
+  /** Nombre de comptes choisis avec qui il le partage, sinon. */
+  chosen_shares: number;
   /** Visible aussi grâce à un autre compte. */
   shared_elsewhere: number;
   can_edit: number;
@@ -90,8 +95,10 @@ export interface BookRow {
 const FLAGS = ['details_in_file', 'sync_enabled', 'held', 'shared', 'shared_elsewhere', 'can_edit', 'can_share', 'can_delete'] as const;
 type Flag = (typeof FLAGS)[number];
 
-export interface BookRecord extends Omit<BookRow, 'authors_json' | Flag>, Record<Flag, boolean> {
+export interface BookRecord extends Omit<BookRow, 'authors_json' | 'tags_json' | Flag>, Record<Flag, boolean> {
   authors: Author[];
+  /** `null` : pas encore lues dans le fichier. */
+  tags: string[] | null;
 }
 
 /** Champs éditables d'une fiche (les colonnes liées au fichier sont gérées à part). */
@@ -106,6 +113,8 @@ export interface BookFields {
   publisher: string | null;
   published_date: string | null;
   description: string | null;
+  /** `null` ou absentes : inconnues, celles de la base ne changent pas. */
+  tags?: string[] | null;
 }
 
 export interface NewBook extends BookFields {
@@ -210,9 +219,13 @@ export interface CachedMetadata {
 export const BOOK_SORTS = ['added', 'rating'] as const;
 export type BookSort = (typeof BOOK_SORTS)[number];
 
+/** Partage d'un livre : avec tous les comptes, ou avec ceux-ci ; liste vide, avec personne. */
+export type Share = 'all' | number[];
+
 export interface ListFilters {
   status?: BookStatus;
   series?: string;
+  tag?: string;
   shelfId?: number;
   q?: string;
   /** Seulement ce que cette liseuse doit recevoir, le dernier envoyé d'abord. */
@@ -226,6 +239,11 @@ export interface ListFilters {
   sort?: BookSort;
   page: number;
   perPage: number;
+}
+
+export interface TagSummary {
+  tag: string;
+  count: number;
 }
 
 export interface SeriesSummary {
@@ -298,9 +316,9 @@ function parseAuthorsJson(authorsJson: string): Author[] {
 }
 
 export function toBookRecord(row: BookRow): BookRecord {
-  const { authors_json: authorsJson, ...rest } = row;
+  const { authors_json: authorsJson, tags_json: tagsJson, ...rest } = row;
   const flags = Object.fromEntries(FLAGS.map((flag) => [flag, row[flag] === 1])) as Record<Flag, boolean>;
-  return { ...rest, ...flags, authors: parseAuthorsJson(authorsJson) };
+  return { ...rest, ...flags, authors: parseAuthorsJson(authorsJson), tags: tagsJson === null ? null : (JSON.parse(tagsJson) as string[]) };
 }
 
 function escapeLike(value: string): string {
@@ -358,7 +376,7 @@ export class BooksRepo {
   list(ownerId: number, filters: ListFilters): BookPage {
     const fromClause =
       filters.shelfId !== undefined
-        ? `FROM ${LIBRARY} b JOIN shelf_books sb ON sb.book_id = b.book_id JOIN shelves s ON s.id = sb.shelf_id`
+        ? `FROM ${LIBRARY} b JOIN ${SHELVED} sb ON sb.book_id = b.book_id JOIN shelves s ON s.id = sb.shelf_id`
         : `FROM ${LIBRARY} b`;
     const conditions = ['b.user_id = ?', 'b.deleted_at IS NULL'];
     const params: Array<string | number | null> = [ownerId];
@@ -376,8 +394,12 @@ export class BooksRepo {
     }
     if (filters.q) {
       const pattern = `%${escapeLike(filters.q)}%`;
-      conditions.push("(b.title LIKE ? ESCAPE '\\' OR b.authors_json LIKE ? ESCAPE '\\')");
-      params.push(pattern, pattern);
+      conditions.push("(b.title LIKE ? ESCAPE '\\' OR b.authors_json LIKE ? ESCAPE '\\' OR b.tags_json LIKE ? ESCAPE '\\')");
+      params.push(pattern, pattern, pattern);
+    }
+    if (filters.tag) {
+      conditions.push('EXISTS (SELECT 1 FROM json_each(b.tags_json) t WHERE fold(t.value) = fold(?))');
+      params.push(filters.tag);
     }
     if (filters.forDevice !== undefined) conditions.push(offeredTo(filters.forDevice, 'b.'));
     if (filters.share) conditions.push(SHARE_CONDITIONS[filters.share]);
@@ -393,7 +415,7 @@ export class BooksRepo {
     const where = conditions.join(' AND ');
     // Catalogue : la synchronisation de KOReader s'arrête au dernier livre qu'elle a pris, tout nouvel envoi doit donc le précéder.
     const bySend = filters.forDevice !== undefined ? `${queuedAt(filters.forDevice, 'b.')} DESC, ` : '';
-    const byDefault = filters.shelfId !== undefined ? 'sb.position ASC, b.id ASC' : `${bySend}b.added_at DESC, b.id DESC`;
+    const byDefault = filters.shelfId !== undefined ? SHELF_ORDER : `${bySend}b.added_at DESC, b.id DESC`;
     const orderBy = filters.sort === 'rating' ? `b.rating DESC NULLS LAST, ${byDefault}` : byDefault;
     const totalRow = this.db
       .prepare<Array<string | number | null>, { total: number }>(`SELECT COUNT(*) AS total ${fromClause} WHERE ${where}`)
@@ -425,6 +447,16 @@ export class BooksRepo {
           WHERE user_id = ? AND deleted_at IS NULL AND series IS NOT NULL AND TRIM(series) != ''
           GROUP BY series
           ORDER BY series COLLATE NOCASE ASC, series ASC`,
+      )
+      .all(ownerId);
+  }
+
+  /** Étiquettes des livres visibles, les plus portées d'abord ; celles qui ne diffèrent que par la casse ou les accents n'en font qu'une. */
+  listTags(ownerId: number): TagSummary[] {
+    return this.db
+      .prepare<[number], TagSummary>(
+        `SELECT MIN(t.value) AS tag, COUNT(DISTINCT b.id) AS count FROM ${LIBRARY} b JOIN json_each(b.tags_json) t
+          WHERE b.user_id = ? AND b.deleted_at IS NULL GROUP BY fold(t.value) ORDER BY count DESC, fold(t.value)`,
       )
       .all(ownerId);
   }
@@ -651,6 +683,7 @@ export class BooksRepo {
           .prepare('DELETE FROM shelf_books WHERE book_id = ? AND shelf_id IN (SELECT id FROM shelves WHERE user_id = ?)')
           .run(bookId, userId);
         this.db.prepare('DELETE FROM web_progress WHERE book_id = ? AND user_id = ?').run(bookId, userId);
+        this.db.prepare('DELETE FROM site_highlights WHERE book_id = ? AND user_id = ?').run(bookId, userId);
       }
       return { title, files: files ?? null };
     });
@@ -783,8 +816,8 @@ export class BooksRepo {
         .prepare(
           `INSERT INTO books (title, sort_title, authors_json, series, series_index, language, isbn, publisher,
                               published_date, description, file_path, file_hash_md5, file_size, original_md5, format,
-                              reading_direction, uuid, uuid_in_file, found_uuid)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              reading_direction, uuid, uuid_in_file, found_uuid, tags_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           book.title,
@@ -806,6 +839,7 @@ export class BooksRepo {
           book.uuid ?? randomUUID(),
           book.uuid ? 1 : 0,
           book.found_uuid ?? null,
+          book.tags ? JSON.stringify(book.tags) : null,
         );
       const bookId = Number(result.lastInsertRowid);
       this.insertCurrentHash(bookId, book.file_hash_md5, book.partial_md5);
@@ -944,6 +978,8 @@ export class BooksRepo {
       )
       .get(ownerId, bookId, sinceMd5);
     if (!row) throw new Error('Entrée de bibliothèque introuvable après écriture.');
+    // Un livre qui revient n'est plus partagé.
+    this.db.prepare('DELETE FROM entry_shares WHERE entry_id = ?').run(row.id);
     return row.id;
   }
 
@@ -1091,11 +1127,30 @@ export class BooksRepo {
     }
   }
 
+  /** Livres dont les étiquettes n'ont jamais été lues, corbeille comprise. */
+  listUntagged(): number[] {
+    return this.db.prepare<[], number>('SELECT id FROM books WHERE tags_json IS NULL ORDER BY id').pluck().all();
+  }
+
+  findUntagged(bookId: number): { file_path: string; format: BookFormat } | undefined {
+    return this.db.prepare<[number], { file_path: string; format: BookFormat }>('SELECT file_path, format FROM books WHERE id = ? AND tags_json IS NULL').get(bookId);
+  }
+
+  /** Étiquettes lues dans un fichier qu'Elzevir n'a jamais étiqueté : ce sont aussi celles du CBZ reçu. */
+  saveReadTags(bookId: number, tags: string[]): void {
+    const run = this.db.transaction((): void => {
+      const json = JSON.stringify(tags);
+      const { changes } = this.db.prepare('UPDATE books SET tags_json = ? WHERE id = ? AND tags_json IS NULL').run(json, bookId);
+      if (changes > 0) this.db.prepare("UPDATE cbz_originals SET details = json_set(details, '$.tags', json(?)) WHERE book_id = ?").run(json, bookId);
+    });
+    run();
+  }
+
   private writeFields(bookId: number, fields: BookFields): void {
     this.db
       .prepare(
         `UPDATE books SET title = ?, sort_title = ?, authors_json = ?, series = ?, series_index = ?, language = ?, isbn = ?,
-                          publisher = ?, published_date = ?, description = ?, updated_at = datetime('now')
+                          publisher = ?, published_date = ?, description = ?, tags_json = COALESCE(?, tags_json), updated_at = datetime('now')
           WHERE id = ?`,
       )
       .run(
@@ -1109,6 +1164,7 @@ export class BooksRepo {
         fields.publisher,
         fields.published_date,
         fields.description,
+        fields.tags ? JSON.stringify(fields.tags) : null,
         bookId,
       );
     // Une proposition de la liseuse qui dit désormais la même chose que la fiche n'a plus d'objet.
@@ -1170,8 +1226,10 @@ export class BooksRepo {
       const previous = this.findById(ownerId, id)?.status;
       if (previous === undefined) return undefined;
       this.db
-        .prepare(`UPDATE library_entries SET status = ?, status_source = 'manual', updated_at = datetime('now') WHERE ${VISIBLE_ENTRY}`)
-        .run(status, id, ownerId);
+        .prepare(
+          `UPDATE library_entries SET status = ?, status_source = 'manual', updated_at = datetime('now'), read_on_site_at = ? WHERE ${VISIBLE_ENTRY}`,
+        )
+        .run(status, status === 'read' ? Math.floor(Date.now() / 1000) : null, id, ownerId);
       if (status === 'read' && previous !== 'read') flagNextVolume(this.db, ownerId, id);
       return this.findById(ownerId, id);
     });
@@ -1239,13 +1297,33 @@ export class BooksRepo {
       .run(ownerId, hashMd5);
   }
 
-  /** Partage un livre détenu avec tous les comptes, ou cesse de le partager. `409` dans la bibliothèque commune. */
-  setShared(ownerId: number, id: number, shared: boolean): BookRecord {
+  /** Avec qui ce compte partage un livre qu'il détient. `409` dans la bibliothèque commune. */
+  shareOf(ownerId: number, id: number): Share {
+    if (this.requireShareable(ownerId, id).shared) return 'all';
+    return this.db.prepare<[number], number>('SELECT user_id FROM entry_shares WHERE entry_id = ? ORDER BY user_id').pluck().all(id);
+  }
+
+  private requireShareable(ownerId: number, id: number): BookRecord {
+    const book = this.findById(ownerId, id);
+    if (!book) throw new HttpError(404, 'book.notFound');
+    if (!book.can_share) throw book.can_edit ? new HttpError(409, 'book.commonLibrary') : new HttpError(403, 'book.notHolder');
+    return book;
+  }
+
+  /** Partage un livre détenu avec tous les comptes ou des comptes choisis, ou cesse de le partager (liste vide). `409` dans la bibliothèque commune. */
+  setShare(ownerId: number, id: number, share: Share): BookRecord {
     const run = this.db.transaction((): BookRecord => {
-      const book = this.findById(ownerId, id);
-      if (!book) throw new HttpError(404, 'book.notFound');
-      if (!book.can_share) throw book.can_edit ? new HttpError(409, 'book.commonLibrary') : new HttpError(403, 'book.notHolder');
-      this.db.prepare('UPDATE library_entries SET shared = ? WHERE id = ?').run(shared ? 1 : 0, id);
+      this.requireShareable(ownerId, id);
+      this.db.prepare('UPDATE library_entries SET shared = ? WHERE id = ?').run(share === 'all' ? 1 : 0, id);
+      const users = JSON.stringify(share === 'all' ? [] : share);
+      this.db.prepare('DELETE FROM entry_shares WHERE entry_id = ? AND user_id NOT IN (SELECT value FROM json_each(?))').run(id, users);
+      const { changes } = this.db
+        .prepare(
+          `INSERT INTO entry_shares (entry_id, user_id) SELECT ?, u.id FROM users u WHERE u.id != ? AND u.id IN (SELECT value FROM json_each(?))
+           ON CONFLICT (entry_id, user_id) DO UPDATE SET user_id = excluded.user_id`,
+        )
+        .run(id, ownerId, users);
+      if (share !== 'all' && changes !== new Set(share).size) throw new HttpError(404, 'account.notFound');
       return this.requireBook(ownerId, id);
     });
     return run.immediate();

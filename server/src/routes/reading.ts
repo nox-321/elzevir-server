@@ -21,17 +21,30 @@ export interface ReadingRouterDeps {
   now?: () => number;
 }
 
+/** Position prise hors ligne : secondes écoulées depuis, à l'horloge du navigateur, qui peut ne pas être à l'heure. */
+const age = z.number().int().min(0).max(5 * 366 * 86_400).default(0);
+
 const positionSchema = z.strictObject({
+  age,
   percentage: z.number().min(0).max(1),
   locator: z.strictObject({
     href: z.string().max(2_000),
     progression: z.number().min(0).max(1),
     cfi: z.string().max(2_000).regex(/^epubcfi\(.+\)$/, { message: issueKey('validation.cfi') }),
+    device: z
+      .strictObject({
+        xpointer: z.string().max(2_000).regex(/^\/body\/DocFragment/).nullable(),
+        text: z.string().max(1_000),
+        fragment: z.number().int().min(1).max(100_000),
+        fragment_progress: z.number().min(0).max(1),
+      })
+      .nullish(),
   }),
 });
 
 /** Le pourcentage se déduit de la page : le client ne l'envoie pas. */
 const comicPositionSchema = z.strictObject({
+  age,
   locator: z
     .strictObject({ page: z.number().int().min(1), pages: z.number().int().min(1).max(MAX_ENTRIES) })
     .refine(({ page, pages }) => page <= pages, { message: issueKey('validation.page') }),
@@ -147,7 +160,7 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
     const id = bookId(req);
     const book = books.findById(owner, id);
     if (!book) throw new HttpError(404, 'book.notFound');
-    const device = progress.findForBook(owner, id);
+    const device = progress.devicePosition(owner, id);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       web: progress.findWeb(owner, id) ?? null,
@@ -156,7 +169,7 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
             percentage: device.percentage,
             device: device.device,
             updated_at: device.updated_at,
-            ...(book.format === 'cbz' ? { page: parsePage(device.progress) } : {}),
+            ...(book.format === 'cbz' ? { page: parsePage(device.progress) } : { progress: device.progress, text: device.text }),
           }
         : null,
     });
@@ -167,15 +180,16 @@ export function createReadingRouter({ books, progress, booksDir, now = Date.now 
     const id = bookId(req);
     const book = books.findById(owner, id);
     if (!book) throw new HttpError(404, 'book.notFound');
-    let position: Pick<WebProgress, 'percentage' | 'locator'>;
+    let position: Pick<WebProgress, 'percentage' | 'locator'> & { age: number };
     if (book.format === 'cbz') {
-      const { locator } = parseWith(comicPositionSchema, req.body);
-      position = { percentage: locator.page / locator.pages, locator };
+      const { locator, ...sent } = parseWith(comicPositionSchema, req.body);
+      position = { ...sent, percentage: locator.page / locator.pages, locator };
     } else {
       position = parseWith(positionSchema, req.body);
     }
-    const updatedAt = Math.floor(now() / 1000);
-    if (!progress.recordWeb(owner, id, { ...position, updated_at: updatedAt })) {
+    const { age: elapsed, ...entry } = position;
+    const updatedAt = Math.floor(now() / 1000) - elapsed;
+    if (!progress.recordWeb(owner, id, { ...entry, updated_at: updatedAt }, elapsed > 0)) {
       throw new HttpError(404, 'book.notFound');
     }
     res.json({ updated_at: updatedAt });

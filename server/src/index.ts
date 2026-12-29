@@ -2,20 +2,24 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { AttemptLimiter } from './auth/bruteforce.js';
 import { SessionService } from './auth/session.js';
-import { bookFiles, createApp, createMarking, createModules } from './app.js';
+import { bookFiles, createApp, createBulkEditor, createMarking, createModules } from './app.js';
 import { bootstrapAdmin } from './bootstrap.js';
 import { undoInterruptedWrites } from './cbz/edit.js';
 import { ConfigError, ensureDataDirs, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { backfillPartialHashes } from './epub/partial-hash-backfill.js';
+import { backfillTags } from './epub/read-tags.js';
 import { settleInterruptedEpubWrites } from './epub/replace.js';
 import { RECEPTION_LIMITS } from './lib/reception.js';
 import { SERVER_VERSION } from './lib/version.js';
 import { AnnotationsRepo } from './repos/annotations.js';
+import { HighlightsRepo } from './repos/highlights.js';
 import { ProposalsRepo } from './repos/proposals.js';
 import { BackupsRepo } from './repos/backups.js';
 import { BooksRepo } from './repos/books.js';
+import { BulkEditsRepo } from './repos/bulk-edits.js';
 import { DeviceAccessRepo } from './repos/device-access.js';
+import { DeviceLibraryRepo } from './repos/device-library.js';
 import { DevicesRepo } from './repos/devices.js';
 import { DuplicatesRepo } from './repos/duplicates.js';
 import { FontsRepo } from './repos/fonts.js';
@@ -60,13 +64,16 @@ async function main(): Promise<void> {
   const secret = SessionService.loadSecret(config.dataDir);
   const serverBackups = new ServerBackups({ config, db });
   const marking = createMarking({ config, books, serverBackups }, new MarkingRepo(db));
+  const bulkEditor = createBulkEditor({ config, books, serverBackups }, new BulkEditsRepo(db));
   const app = createApp({
     marking,
+    bulkEditor,
     config,
     serverBackups,
     users,
     deviceAccess: new DeviceAccessRepo(db, secret),
     devices: new DevicesRepo(db),
+    deviceLibrary: new DeviceLibraryRepo(db),
     duplicates: new DuplicatesRepo(db, books),
     gaps: new SeriesGapsRepo(db),
     reviews: new ReviewsRepo(db),
@@ -79,6 +86,7 @@ async function main(): Promise<void> {
     fonts: new FontsRepo(db),
     inventories: new InventoriesRepo(db),
     annotations: new AnnotationsRepo(db),
+    highlights: new HighlightsRepo(db),
     proposals: new ProposalsRepo(db),
     statistics: new StatisticsRepo(db, progress),
     kosyncLimiter: new AttemptLimiter(),
@@ -92,9 +100,16 @@ async function main(): Promise<void> {
     config.trashRetentionDays,
   );
 
+  const stopped = new AbortController();
+  let tagsRead: Promise<void> = Promise.resolve();
   const server = app.listen(config.port, () => {
     process.stdout.write(`Elzevir ${SERVER_VERSION} écoute sur le port ${config.port} (données : ${config.dataDir}).\n`);
     serverBackups.start();
+    tagsRead = backfillTags({ books, booksDir: config.booksDir }, stopped.signal)
+      .then(({ read }) => {
+        if (read > 0) process.stdout.write(`[livres] Étiquettes lues dans ${read} livre(s).\n`);
+      })
+      .catch((error: unknown) => console.error('[livres] Lecture des étiquettes :', error));
     // Une fois la bibliothèque accessible : un module lent ou en échec ne la retarde pas.
     modules.startAll().catch((error: unknown) => console.error('[modules] Démarrage impossible :', error));
   });
@@ -121,9 +136,10 @@ async function main(): Promise<void> {
     clearInterval(purgeTimer);
     const modulesStopped = modules.shutdown().catch((error: unknown) => console.error('[modules] Arrêt :', error));
     const backupsStopped = serverBackups.stop();
-    const markingStopped = marking.shutdown();
+    stopped.abort();
+    const booksStopped = Promise.all([marking.shutdown(), bulkEditor.shutdown(), tagsRead]);
     server.close(() => {
-      void Promise.all([modulesStopped, backupsStopped, markingStopped]).then(() => {
+      void Promise.all([modulesStopped, backupsStopped, booksStopped]).then(() => {
         db.close();
         process.exit(0);
       });

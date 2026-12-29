@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -27,8 +28,30 @@ const readerIcon: Plugin = {
   },
 };
 
+/**
+ * Écrit `sw.js`, avec la liste des fichiers à garder pour ouvrir l'application sans réseau. Son contenu change avec eux : c'est ce qui
+ * dit au navigateur de prendre la nouvelle version.
+ */
+const offlineWorker: Plugin = {
+  name: 'elzevir-offline-worker',
+  apply: 'build',
+  writeBundle: {
+    order: 'post',
+    sequential: true,
+    handler({ dir }) {
+      const built = readdirSync(`${dir}/assets`).filter((name) => /\.(js|css|woff2)$/.test(name)).sort();
+      const assets = [...['icon.svg', 'icon-192.png', 'manifest.webmanifest', 'theme-init.js'].map((name) => `/${name}`), ...built.map((name) => `/assets/${name}`)];
+      const source = readFileSync(fromRoot('./src/offline/worker.js'), 'utf8');
+      const hash = createHash('sha256').update(source).update(JSON.stringify(assets));
+      for (const name of ['index.html', 'reader.html', 'theme-init.js', 'manifest.webmanifest']) hash.update(readFileSync(`${dir}/${name}`));
+      const version = hash.digest('hex').slice(0, 16);
+      writeFileSync(`${dir}/sw.js`, source.replace("shell-__VERSION__'", `shell-${version}'`).replace('= __ASSETS__;', `= ${JSON.stringify(assets)};`));
+    },
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), readerPage, readerIcon],
+  plugins: [react(), readerPage, readerIcon, offlineWorker],
   resolve: {
     alias: { '@foliate': fromRoot('./vendor/foliate-js') },
   },

@@ -10,6 +10,7 @@ import { LogOutIcon, SunIcon, TrashIcon } from '../components/Icons';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { ModulesPanel } from '../components/ModulesPanel';
 import type { Notify } from '../components/Notice';
+import { OfflineRow } from '../components/OfflineRow';
 import { PairingPanel } from '../components/PairingPanel';
 import { PasswordForm } from '../components/PasswordForm';
 import { CountLink } from '../components/CountLink';
@@ -33,6 +34,13 @@ interface SettingsScreenProps {
   onNavigate: (path: string) => void;
   onUnauthorized: () => void;
 }
+
+/** Ce que le site reporte sur les liseuses : réglage, et textes. */
+const TO_DEVICE = [
+  ['shelves_to_device', 'shelves'],
+  ['marks_to_device', 'marks'],
+  ['highlights_to_device', 'highlights'],
+] as const;
 
 const GUIDE_STEPS = ['key', 'menu', 'server', 'login', 'matching', 'auto'] as const;
 
@@ -110,6 +118,21 @@ export function SettingsScreen({
       </SettingsSection>
 
       <SettingsSection id="settings-devices" title={t('settings.devices')}>
+        {TO_DEVICE.map(([setting, key]) => (
+          <AccountSelect
+            key={setting}
+            setting={setting}
+            value={user[setting]}
+            title={t(`settings.${key}.title`)}
+            hint={t(`settings.${key}.hint`)}
+            options={[
+              { value: true, label: t('settings.nextVolume.on') },
+              { value: false, label: t('settings.nextVolume.off') },
+            ]}
+            onChange={onSettingsChange}
+            onUnauthorized={onUnauthorized}
+          />
+        ))}
         <CountLink to="corrections" place="settings" onNavigate={onNavigate} />
         <DevicesPanel notify={notify} onChanged={() => setDevicesVersion((version) => version + 1)} onUnauthorized={onUnauthorized} />
       </SettingsSection>
@@ -136,6 +159,7 @@ export function SettingsScreen({
 
       <SettingsSection title={t('settings.library')}>
         <CountLink to="duplicates" place="settings" onNavigate={onNavigate} />
+        <OfflineRow onNavigate={onNavigate} />
         {user.role === 'admin' && <LibraryMarkingPanel onUnauthorized={onUnauthorized} />}
       </SettingsSection>
 

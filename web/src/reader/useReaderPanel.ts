@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { focusById } from '../focus';
 
-export type Panel = 'toc' | 'settings';
+export type Panel = 'toc' | 'settings' | 'highlights';
+const PANELS: readonly unknown[] = ['toc', 'settings', 'highlights'];
 
 /** Le volet ouvert vit dans l'historique : le retour arrière le referme avant de quitter le livre. */
 function currentPanel(): Panel | null {
   const state = window.history.state as { panel?: unknown } | null;
-  return state?.panel === 'toc' || state?.panel === 'settings' ? state.panel : null;
+  return PANELS.includes(state?.panel) ? (state?.panel as Panel) : null;
 }
 
 export function useReaderPanel(onOpen: () => void) {

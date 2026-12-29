@@ -146,7 +146,7 @@ describe('Tome suivant automatique', () => {
 
     const third = add(3);
     const fourth = add(4);
-    for (const id of [second, third, fourth]) context.books.setShared(admin, id, true);
+    for (const id of [second, third, fourth]) context.books.setShare(admin, id, 'all');
     const seen = (index: number) => context.books.list(memberId, { page: 1, perPage: 100 }).items.find((book) => book.series_index === index)!.id;
     finish(seen(3), memberId);
     expect(flagged(memberId)).toEqual([seen(4)]);

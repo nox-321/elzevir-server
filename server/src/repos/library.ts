@@ -12,7 +12,7 @@ export type LibraryMode = (typeof LIBRARY_MODES)[number];
  * `FROM ${LIBRARY} b WHERE b.user_id = ?`, qui ne contient que ce qu'il voit ou peut restaurer.
  *
  * Un compte « détient » un livre qu'il a ajouté (`held_at`). Mode séparé : il voit ce qu'il détient et ce qu'un autre
- * partage. Mode commun : il voit tout ce que quelqu'un détient. Le mode ne modifie aucune entrée : on peut en changer
+ * partage avec tous (`shared`) ou avec lui (`entry_shares`, dont `chosen_shares` est le nombre). Mode commun : il voit tout ce que quelqu'un détient. Le mode ne modifie aucune entrée : on peut en changer
  * sans rien perdre.
  *
  * - `deleted_at` est `NULL` tant que le livre est visible ; `trashed_at` dit s'il est dans la corbeille du compte. Un
@@ -25,24 +25,26 @@ export type LibraryMode = (typeof LIBRARY_MODES)[number];
  */
 export const LIBRARY = `(
   SELECT v.id, v.user_id, v.book_id, v.title, v.sort_title, v.authors_json, v.series, v.series_index, v.language, v.isbn,
-         v.publisher, v.published_date, v.description, v.file_path, v.file_hash_md5, v.file_size, v.cover_path, v.format, v.reading_direction,
+         v.publisher, v.published_date, v.description, v.tags_json, v.file_path, v.file_hash_md5, v.file_size, v.cover_path, v.format, v.reading_direction,
          v.details_in_file,
          v.status, v.status_source, v.sync_enabled, v.open_since, v.sent_at, v.since_md5, v.added_at, v.updated_at,
-         v.rating, v.shared, v.held, v.shared_elsewhere, v.trashed_at,
+         v.rating, v.shared, v.chosen_shares, v.held, v.shared_elsewhere, v.trashed_at,
          CASE WHEN v.held OR v.shared_elsewhere THEN NULL ELSE v.trashed_at END AS deleted_at,
          v.held OR (v.mode = 'shared' AND v.shared_elsewhere) AS can_edit,
          v.held AND v.mode = 'private' AS can_share,
          CASE v.mode WHEN 'private' THEN v.held ELSE v.in_charge AND (v.held OR v.shared_elsewhere) END AS can_delete
     FROM (
       SELECT e.id, e.user_id, e.book_id, b.title, b.sort_title, b.authors_json, b.series, b.series_index, b.language,
-             b.isbn, b.publisher, b.published_date, b.description, b.file_path, b.file_hash_md5, b.file_size, b.cover_path,
+             b.isbn, b.publisher, b.published_date, b.description, b.tags_json, b.file_path, b.file_hash_md5, b.file_size, b.cover_path,
              b.format, b.reading_direction, b.details_in_file,
              e.status, e.status_source, e.sync_enabled, e.open_since, e.sent_at, e.since_md5, e.added_at, e.rating, e.shared, m.mode,
+             (SELECT COUNT(*) FROM entry_shares s WHERE s.entry_id = e.id) AS chosen_shares,
              MAX(b.updated_at, e.updated_at) AS updated_at,
              e.held_at IS NOT NULL AND e.deleted_at IS NULL AS held,
              EXISTS (SELECT 1 FROM library_entries o
                       WHERE o.book_id = e.book_id AND o.user_id != e.user_id AND o.held_at IS NOT NULL
-                        AND o.deleted_at IS NULL AND (m.mode = 'shared' OR o.shared = 1)) AS shared_elsewhere,
+                        AND o.deleted_at IS NULL AND (m.mode = 'shared' OR o.shared = 1
+                             OR EXISTS (SELECT 1 FROM entry_shares s WHERE s.entry_id = o.id AND s.user_id = e.user_id))) AS shared_elsewhere,
              IN_CHARGE AS in_charge,
              CASE WHEN m.mode = 'private' THEN e.deleted_at
                   WHEN IN_CHARGE

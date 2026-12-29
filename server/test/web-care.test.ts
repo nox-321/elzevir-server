@@ -21,6 +21,8 @@ const book = (id: number, change: object = {}) => ({
   reading_seconds: 0,
   has_cover: false,
   shared: false,
+  shared_with: 0,
+  can_share: true,
   shared_elsewhere: false,
   ...change,
 });

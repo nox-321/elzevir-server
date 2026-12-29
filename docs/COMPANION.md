@@ -14,13 +14,17 @@
 | `POST /device/pair`, `POST /device/pair/poll` | none | setup without a password, since 1.5.0: [pairing with a code](#pairing-with-a-code) |
 | `GET /device/info` | HTTP Basic (account password) | version of the server, since 1.5.0 ([below](#server-version-and-connection-test)) |
 | `GET /opds/recent`, and the downloads it links to | HTTP Basic (account password) | downloading the flagged books |
-| `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin. For a CBZ, `GET` returns the web reader's position when it is the latest (`device`: `Web`, `device_id`: `elzevir-web`, `progress`: page number) |
+| `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/:document` | `x-auth-user`, `x-auth-key` (MD5 of the sync key) | reading progress (kosync), through KOReader's own "Progress sync" plugin. For a CBZ, `GET` returns the web reader's position when it is the latest (`device`: `Web`, `device_id`: `elzevir-web`, `progress`: page number); since 1.6.1, for an EPUB too when the position could be converted with certainty |
 | `POST /device/backups`, `GET /device/backups`, `GET /device/backups/:id` | HTTP Basic (account password) | settings backup and restore |
 | `PUT /device/inventory` | HTTP Basic (account password) | list of the books actually on the e-reader |
 | `PUT /device/annotations` | HTTP Basic (account password) | highlights and notes taken on the e-reader |
 | `PUT /device/statistics` | HTTP Basic (account password) | reading time per book and per day |
 | `PUT /device/metadata` | HTTP Basic (account password) | book details corrected on the e-reader, since 1.6.0 |
 | `PUT /device/reviews` | HTTP Basic (account password) | ratings and reviews written on the e-reader, since 1.6.0 |
+| `GET /device/library`, `/device/library/series`, `/device/library/shelves`, `/device/library/:id/cover`, `PUT` and `DELETE /device/library/:id/request` | HTTP Basic (account password) | browsing the whole library and asking for a book, since 1.6.1 ([below](#library)) |
+| `PUT /device/positions`, `GET /device/positions/:book` | HTTP Basic (account password) | text at the top of the page, to resume an EPUB, since 1.6.1 ([below](#resuming-an-epub)) |
+| `GET /device/highlights`, `POST /device/highlights/applied` | HTTP Basic (account password) | highlights made or changed on the site, since 1.6.1 ([below](#highlights-from-the-site)) |
+| `GET /device/shelves`, `GET /device/marks` | HTTP Basic (account password) | shelves; "read" and ratings set on the site, since 1.6.1 ([below](#shelves-read-books-and-ratings)) |
 | `POST /device/received` | HTTP Basic (account password) | confirming the downloaded books that reached the e-reader |
 | `POST /device/books` | HTTP Basic (account password) | sending a book from the e-reader to the library |
 | `GET /device/fonts`, `GET /device/fonts/:id` | HTTP Basic (account password) | installing the account's fonts on the e-reader |
@@ -89,7 +93,7 @@ Full rules: [`SPEC-APPAIRAGE.md`](SPEC-APPAIRAGE.md) (French).
 
 ## Server version and connection test
 
-`GET /device/info` returns `{ "version": "1.5.0" }`. An older server answers `404`, or `200` with the web app's HTML page: the version is then unknown, unless the answer is JSON with a `version` string. The version is not given without valid credentials.
+`GET /device/info` returns `{ "version": "1.6.1", "features": ["library", "positions", "highlights", "shelves", "marks"] }`. `features`, since 1.6.1, names the groups of routes this server has; ignore the ones you do not know, and treat a missing list as empty. An older server answers `404`, or `200` with the web app's HTML page: the version is then unknown, unless the answer is JSON with a `version` string. The version is not given without valid credentials.
 
 Each step of a connection test has its own route; none of them changes anything:
 
@@ -344,14 +348,180 @@ KOReader keeps the rating and the review of a book in its settings (`summary.rat
 - `device_id`: optional but **recommended**, the same as everywhere else. Without it, the server uses the identifier of the [paired access](#pairing-with-a-code); with the account password, all the e-readers without it count as one.
 - `format`: optional, `1` if present.
 - **Sending the same values again changes nothing.** The server remembers the last rating and review received from each e-reader for each file, and only takes into account a value that differs from it. The plugin can therefore send all its reviews at every sync, or only the ones that changed. When it differs, the latest wins: the value replaces the one on the site.
-- **The first time** an e-reader sends a book, a value typed on the site is kept if it differs: the values sent have no date, so nothing says which is newer. The next change made on the e-reader wins.
+- **The first time** an e-reader sends its reviews, a value typed on the site is kept if it differs: the values sent have no date, so nothing says which is newer. The site's rating then goes back to the e-reader through [`GET /device/marks`](#shelves-read-books-and-ratings) (since 1.6.1); the review does not. The next change made on the e-reader wins.
 - `null` never erases a value typed on the site. It only withdraws a value this same e-reader had sent, if it is still the current one.
 - Rating and review are independent of each other.
 - Response: `200` with `{ "received": 1, "ignored": [] }`. `ignored` lists the fingerprints the account does not know, or that belong to several books; nothing is kept of them: send them again later.
-- Nothing comes back to the e-reader: the site never changes a rating or a review in KOReader.
+- Since 1.6.1, a rating typed on the site can be brought back to the e-reader ([below](#shelves-read-books-and-ratings)); a review never is.
 - Limits: 4 MB, 5,000 books, 120 requests in 15 minutes. Beyond them, or with an invalid value, the whole request is refused with `400` or `413`. Other errors are those of the inventory. `404`: server older than 1.6.0.
 
 For the web app: `PUT /api/books/:id/review` takes `{ "rating": 4, "review": "…" }`, both optional, `null` to erase; `GET /api/books` takes `rating=1`…`5` or `none`, and `sort=rating`.
+
+## Common rules of the 1.6.1 routes
+
+They apply to `/device/library`, `/device/positions`, `/device/highlights`, `/device/shelves` and `/device/marks`.
+
+- **Check `features` in `GET /device/info` first.** An older server answers `404`, or `200` with the web app's HTML page.
+- Every JSON answer has `format: 1`. Ignore the fields you do not know. Dates named `…_at` are in epoch seconds unless stated otherwise.
+- `device_id`: the identifier used everywhere else. A [paired](#pairing-with-a-code) e-reader may leave it out; with the account password it is required (`400`) where a route mentions it.
+- `files`: the partial MD5s, in lower case, of the copies of one book **in the last inventory of this e-reader**. Send the inventory first. A fingerprint shared by several books, or belonging to a merged duplicate whose text differs, is never listed.
+- Errors: `400` invalid field; `401`, `403` as for the inventory; `404` unknown book; `413`, `415`; `429` more than 600 requests to the library or 120 to each of the others in 15 minutes (`Retry-After` in seconds). Covers are not counted.
+
+## Library
+
+The whole library of the account: everything the web app shows, not only the flagged books. `/opds/recent` does not change.
+
+`GET /device/library?page=1&per_page=30&q=&series=&shelf=&format=&sort=`
+
+| Parameter | Value |
+|---|---|
+| `page`, `per_page` | from 1; 1 to 100, 30 by default |
+| `q` | words looked for in the title, the authors, the series and the tags; case and accents are ignored; all of them must match |
+| `series` | exact name, as given by `/device/library/series` |
+| `shelf` | identifier, as given by `/device/library/shelves`; `404` if it no longer exists |
+| `format` | `epub` or `cbz` |
+| `sort` | `added` (latest first, default), `title`, or `series` (series, then number, then title; books without a series last). With `series=`, always by number; with `shelf=` and no `sort`, the order of the shelf |
+
+An empty parameter counts as missing. Response:
+
+```json
+{
+  "format": 1, "total": 214, "page": 1, "per_page": 30,
+  "books": [
+    { "id": 12, "title": "The Book", "authors": ["Jane Example"], "series": "Cycle", "series_index": 2, "format": "epub",
+      "language": "en", "size": 482133, "added_at": 1790000000, "status": "to_read", "rating": 4,
+      "cover": "3f2a…", "requested": false, "on_device": true }
+  ]
+}
+```
+
+- `id`: the number in the download address, and in `book_ids` of the [inventory](#inventory).
+- `cover`: opaque text that changes when the cover does, or `null` without a cover. Use it, with `id`, as the key of your cache.
+- `requested`: the book is waiting for **this** e-reader. `on_device`: this e-reader has it, as far as the server knows; `book_ids` is more exact.
+- `series`, `series_index`, `language`, `rating` may be `null`. `status`: `to_read`, `reading`, `read`, `archived`.
+- A page past the end is empty, with the right `total`.
+
+`GET /device/library/series` → `{ "format": 1, "series": [{ "name": "Cycle", "count": 5 }] }`, by name. `GET /device/library/shelves` → `{ "format": 1, "shelves": [{ "id": 3, "name": "Holidays", "count": 12 }] }`, in the order of the site.
+
+`GET /device/library/:id/cover`: the original image (JPEG, PNG, GIF or WebP, 20 MB at most), with an `ETag`; `304` with `If-None-Match`. `404` without a cover. The server does not resize it: scale it down and keep the result.
+
+`PUT /device/library/:id/request`, no body: flags the book for this e-reader only → `200` `{ "format": 1, "requested": true }`. Then run the usual sync: the book is in `/opds/recent`. `DELETE` on the same address withdraws it from this e-reader → `requested: false`. Both can be repeated. An e-reader set up with the account password cannot be told apart: the request is for the unrecognized e-readers, never for the paired ones.
+
+## Resuming an EPUB
+
+The web reader and KOReader do not number positions in the same way. Each side therefore keeps, with the position, **the text at the top of the page**, and the other side checks the converted position against it, or looks for it.
+
+**The text.** The text of the document (not of the screen: no footnote shown at the bottom of the page, no hyphen added by the layout) from the first character of the page, across paragraphs: 200 characters after normalization, fewer at the end of the book. It is what `getTextFromXPointers` returns: hidden elements and ruby readings (`rt`) are not part of it. Send it as it is in the document; each side normalizes before comparing:
+
+1. remove U+00AD, U+200B, U+200C, U+200D, U+2060, U+FEFF and **every white space**, no-break ones (U+00A0, U+202F, U+2000–U+200A) included;
+2. `‘ ’ ‛ ′ ʼ` → `'`; `“ ” „ ‟ « » ″` → `"`; `‐ ‑ ‒ – — ―` → `-`; `…` → `...`.
+
+Case and accents count. Two texts agree if the shorter one, at least 24 normalized characters long, is the beginning of the other.
+
+`PUT /device/positions`, after KOReader has sent its progress or before, in any order:
+
+```json
+{
+  "format": 1,
+  "device_id": "0123456789abcdef0123456789abcdef",
+  "books": [
+    { "book": "fedcba9876543210fedcba9876543210", "progress": "/body/DocFragment[12]/body/p[3]/text().0", "percentage": 0.4213, "text": "It was a bright cold day in April" }
+  ]
+}
+```
+
+- `progress`: **exactly** the value KOReader sends to kosync for this page (`ui.rolling:getLastProgress()`). The text only serves the kosync position with the same `progress`; this route never moves a position by itself.
+- `text`: 1,000 characters at most. The latest per e-reader and per file is kept. 1,000 books and 1 MB per request.
+- Response: `{ "format": 1, "received": 1, "ignored": [] }`, as for the highlights.
+
+`GET /device/positions/:book` (`:book`: the file's partial MD5) gives the position of the web reader, **only if it is more recent** than every kosync position of the book:
+
+```json
+{ "format": 1, "position": { "percentage": 0.4213, "text": "It was a bright cold day in April", "fragment": 12, "fragment_progress": 0.31, "progress": "/body/DocFragment[12]/body/p[3]/text().0", "updated_at": 1790000000 } }
+```
+
+- `position` is `null` when there is nothing newer, for an unknown file, and for a CBZ, whose page number goes through kosync.
+- `progress`: XPointer, or `null` when the conversion was not certain. `text` may be `null` (position saved by a version before 1.6.1). `fragment`: number of the `DocFragment`, or `null`; `fragment_progress`: position in it, from 0 to 1.
+- To resume: if `progress` exists in the document and the text there agrees, go there. Otherwise look for `text` in the document: several matches → those of the same `fragment`, then the closest to `percentage`. No match → **do not move**; at most, offer to go to `percentage`.
+- Without the plugin, KOReader's "Progress sync" also receives this position, from `GET /syncs/progress/:document` (`device`: `Web`, `device_id`: `elzevir-web`), only when `progress` is certain.
+
+## Highlights from the site
+
+In the web reader, highlights can be added, changed and deleted, those of the e-reader included. The server lists what this e-reader still has to do. **Only apply it to the open book, with KOReader's own functions**; keep the rest until its book is opened.
+
+`PUT /device/annotations` accepts five more fields per annotation, all optional, **only if the server has the `highlights` feature** (an older one refuses them). They have to be part of what `state` covers, so that every book is sent once again after the update:
+
+| Field | Value |
+|---|---|
+| `pos0`, `pos1` | the XPointers of an EPUB highlight; `pos0` alone (`page`) for a note placed on a page; missing for a CBZ or a PDF |
+| `color` | KOReader's name: `red`, `orange`, `yellow`, `green`, `olive`, `cyan`, `blue`, `purple`, `gray`; any other name of 20 characters at most is kept as is |
+| `drawer` | `lighten`, `underscore`, `strikeout`, `invert` |
+| `id` | the `highlight` identifier below, when the annotation came from the site. Keep it in the annotation, for example as `elzevir_id` |
+
+`GET /device/highlights?device_id=…`:
+
+```json
+{
+  "format": 1, "enabled": true,
+  "books": [
+    { "files": ["fedcba9876543210fedcba9876543210"],
+      "changes": [
+        { "change": "a1…", "action": "add", "highlight": "0b9c…", "pos0": "/body/DocFragment[3]/body/p[2]/text().10", "pos1": "/body/DocFragment[3]/body/p[2]/text().42",
+          "text": "Highlighted passage", "note": null, "color": "yellow", "drawer": "lighten", "chapter": "Two", "made_at": 1790000000 },
+        { "change": "b2…", "action": "update", "highlight": "0b9c…", "pos0": "…", "pos1": "…", "created_at": null, "was": { "note": null, "color": "yellow" }, "set": { "note": "My note", "color": "blue" } },
+        { "change": "c3…", "action": "delete", "highlight": null, "pos0": "…", "pos1": "…", "created_at": "2026-03-01 21:00:00", "was": { "note": null, "color": "yellow" } }
+      ] }
+  ]
+}
+```
+
+- Each answer **replaces** the list kept from the previous one. `enabled: false`: the user turned it off in the web app; `books` is then empty: drop the list.
+- `change`: opaque, 64 characters at most, names this exact change. Never apply the same one twice.
+- `add`: only if both XPointers exist in the document **and** the text between them is `text`, compared as [above](#resuming-an-epub) but in full. Do not add it if a highlight with the same `pos0` and `pos1`, or the same `id`, is already there.
+- `update`, `delete`: `highlight` is the `id` of a highlight that came from the site, `null` for one made on the e-reader. Find the annotation by `id`, otherwise by `pos0`, `pos1` and `created_at` (`datetime`, when it is not `null`). **Only change it if its note and color are still those of `was`** (or already those of `set`): otherwise the e-reader's version is newer and wins. Compare notes without their leading and trailing blanks, which the server removes; no note, `null` and an empty note are the same.
+
+`POST /device/highlights/applied`, at the next sync, **before** `GET /device/highlights`:
+
+```json
+{ "format": 1, "device_id": "0123456789abcdef0123456789abcdef", "changes": [{ "change": "a1…", "result": "applied" }] }
+```
+
+| `result` | Meaning | What the server does |
+|---|---|---|
+| `applied` | done, or already so | stops listing it |
+| `exists` | `add`: an annotation is already there | links both |
+| `conflict` | `update`, `delete`: changed on the e-reader since | drops the change; the e-reader's version wins |
+| `missing` | `update`, `delete`: no such annotation | drops the change |
+| `invalid` | `add`: position or text not found in this file | never offers this highlight to this e-reader again |
+
+Response: `{ "format": 1, "received": 1 }`. Unknown or repeated changes are ignored. 5,000 changes and 1 MB at most. Then send `/device/annotations` as usual: the server recognizes the highlights of the site by `id`, otherwise by `pos0` and `pos1`, and does not show them twice. A highlight of the site deleted on the e-reader stays on the site, and is not sent to that e-reader again.
+
+**Order of a sync**: inventory → `applied` → `GET /device/highlights` → apply to the open book, if any → `PUT /device/annotations`. What was applied after a sync is reported at the next one.
+
+## Shelves, read books and ratings
+
+`GET /device/shelves?device_id=…`: the shelves of the account, in the order of the site, with the books **this e-reader has**:
+
+```json
+{ "format": 1, "enabled": true, "state": "00112233445566778899aabbccddeeff",
+  "shelves": [{ "id": 3, "name": "Holidays", "books": [{ "files": ["fedcba9876543210fedcba9876543210"] }] }] }
+```
+
+- `state` changes whenever the rest of the answer does. `books` is in the order of the shelf, and may be empty: do not create an empty collection.
+- Remember which collection you made for each `id`, and only touch those. A new name renames it; a shelf missing from the list was deleted. If the user already has a collection of that name, leave it alone and use another name.
+- `enabled: false`: turned off in the web app; `shelves` is empty. **Change nothing** then: it does not mean that the shelves were deleted.
+
+`GET /device/marks?device_id=…`, **after** `PUT /device/reviews`:
+
+```json
+{ "format": 1, "enabled": true,
+  "books": [{ "files": ["fedcba9876543210fedcba9876543210"], "read_at": 1790000000, "rating": { "set": 4, "was": null } }] }
+```
+
+- Only the books with something to report are listed; either field may be missing. Copies of one book with different `was` come as separate items.
+- `read_at`: when the user marked the book as read **on the site**, or finished it in the web reader. Set KOReader's status to `complete` only if you have not already applied this `read_at` or a later one to this file, and the status is neither `complete` nor changed on the e-reader since (`summary.modified` holds a day: on the same day, only replace `reading` or no status).
+- `rating.set`: the rating typed on the site, `null` if erased there. `was`: the last one this e-reader sent for this book. **Only write it if the current rating is still `was`**; otherwise the e-reader's value is newer, and `PUT /device/reviews` will send it. The latest value wins; a different rating in the e-reader's very first sending has no date and gives way to the one typed on the site: `{ "set": 5, "was": 3 }`. The list does not need confirming: the next `PUT /device/reviews` does it.
+- The review text never comes back to the e-reader.
 
 ## Elzevir identifier
 

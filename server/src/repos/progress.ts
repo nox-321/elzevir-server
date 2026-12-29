@@ -34,6 +34,34 @@ export interface WebLocator {
   href: string;
   progression: number;
   cfi: string;
+  /** Même endroit pour KOReader, calculé par le lecteur web ; absent d'une position enregistrée avant la 1.6.1. */
+  device?: DeviceAnchor | null | undefined;
+}
+
+export interface DeviceAnchor {
+  /** XPointer ; `null` si la conversion n'est pas certaine. */
+  xpointer: string | null;
+  /** Début de la page. */
+  text: string;
+  /** Numéro du fichier dans le fil de lecture, à partir de 1, et part de ce fichier. */
+  fragment: number;
+  fragment_progress: number;
+}
+
+/** Position du lecteur web, telle que le module la reçoit. */
+export interface WebPosition {
+  percentage: number;
+  text: string | null;
+  fragment: number | null;
+  fragment_progress: number | null;
+  progress: string | null;
+  updated_at: number;
+}
+
+export interface PositionText {
+  book: string;
+  progress: string;
+  text: string | null;
 }
 
 /** Position dans une bande dessinée ; `page` commence à 1. */
@@ -90,7 +118,7 @@ const PROGRESS_COLUMNS = 'p.document, p.progress, p.percentage, p.device, p.devi
 
 /**
  * Progression kosync, rangée par (utilisateur, document), et position du lecteur web, rangée par (utilisateur, livre).
- * La seconde n'est renvoyée à la liseuse que pour une bande dessinée, dont les pages sont des numéros. **Toutes** les méthodes exigent `userId` et filtrent dessus.
+ * La seconde n'est renvoyée à la liseuse que si elle s'y traduit : page d'une bande dessinée, ou XPointer certain. **Toutes** les méthodes exigent `userId` et filtrent dessus.
  * Le rattachement à un livre se fait à la lecture, sur tous les hashs connus du livre et sur les fichiers que ce compte a envoyés (`uploaded_files`) : une réécriture de l'EPUB ne
  * demande donc aucune recopie, même si le livre a été corrigé par un autre compte. `bookId` désigne toujours
  * l'entrée de bibliothèque ; `web_progress` range le livre commun. Les MD5 sont attendus en minuscules.
@@ -162,10 +190,12 @@ export class ProgressRepo {
 
   /**
    * Enregistre la position du lecteur web et fait avancer l'état du livre, dans une seule transaction. `false` si le
-   * livre n'existe pas ou n'est pas visible par ce compte.
+   * livre n'existe pas ou n'est pas visible par ce compte. `isLate` : position prise hors ligne, sans effet si un autre navigateur en a
+   * enregistré une depuis ; datée du moment de la lecture, elle ne passe pas non plus devant celle, plus récente, d'une liseuse.
    */
-  recordWeb(userId: number, bookId: number, entry: WebProgress): boolean {
+  recordWeb(userId: number, bookId: number, entry: WebProgress, isLate = false): boolean {
     const run = this.db.transaction((): boolean => {
+      if (isLate && (this.findWeb(userId, bookId)?.updated_at ?? 0) > entry.updated_at) return true;
       const { changes } = this.db
         .prepare(
           `INSERT OR REPLACE INTO web_progress (user_id, book_id, percentage, locator, updated_at)
@@ -173,7 +203,10 @@ export class ProgressRepo {
         )
         .run(entry.percentage, JSON.stringify(entry.locator), entry.updated_at, bookId, userId);
       if (changes === 0) return false;
-      if (this.advanceStatus(userId, bookId, entry.percentage) === 'read') flagNextVolume(this.db, userId, bookId);
+      if (this.advanceStatus(userId, bookId, entry.percentage) === 'read') {
+        this.db.prepare('UPDATE library_entries SET read_on_site_at = ? WHERE id = ? AND user_id = ?').run(entry.updated_at, bookId, userId);
+        flagNextVolume(this.db, userId, bookId);
+      }
       return true;
     });
     return run();
@@ -232,8 +265,8 @@ export class ProgressRepo {
 
   /**
    * Progression à renvoyer pour un document : celle du livre correspondant si l'on en trouve un, sinon la ligne du
-   * document lui-même. `document` vaut toujours celui demandé. Pour une bande dessinée, la position du lecteur web l'emporte
-   * si elle est la plus récente. Une position prise dans un doublon fusionné au contenu différent n'est pas donnée : ses repères
+   * document lui-même. `document` vaut toujours celui demandé. La position du lecteur web l'emporte si elle est la plus
+   * récente et si la liseuse peut la suivre. Une position prise dans un doublon fusionné au contenu différent n'est pas donnée : ses repères
    * mèneraient ailleurs dans ce fichier-ci.
    */
   resolve(userId: number, document: string): ProgressRecord | undefined {
@@ -242,11 +275,59 @@ export class ProgressRepo {
     const merged = this.findOtherText(userId, document);
     const row = this.findPosition(userId, bookId, merged);
     const web = merged === null ? this.findWeb(userId, bookId) : undefined;
-    if (web && 'page' in web.locator && (!row || row.updated_at <= web.updated_at)) {
-      const { percentage, updated_at } = web;
-      return { document, progress: String(toDevicePage(web.locator, row)), percentage, device: WEB_DEVICE, device_id: WEB_DEVICE_ID, updated_at };
+    if (web && (!row || row.updated_at <= web.updated_at)) {
+      const { percentage, updated_at, locator } = web;
+      const progress = 'page' in locator ? String(toDevicePage(locator, row)) : locator.device?.xpointer;
+      if (progress) return { document, progress, percentage, device: WEB_DEVICE, device_id: WEB_DEVICE_ID, updated_at };
     }
     return row ? { ...row, document } : undefined;
+  }
+
+  /** Position du lecteur web pour ce fichier ; `null` si une liseuse a envoyé la sienne depuis, ou si le texte n'est pas le même. */
+  webPosition(userId: number, document: string): WebPosition | null {
+    const bookId = this.findBookId(userId, document);
+    if (bookId === undefined || this.findOtherText(userId, document) !== null) return null;
+    const web = this.findWeb(userId, bookId);
+    const latest = this.findForBook(userId, bookId);
+    if (!web || 'page' in web.locator || (latest && latest.updated_at > web.updated_at)) return null;
+    const { percentage, updated_at, locator } = web;
+    const { xpointer = null, text = null, fragment = null, fragment_progress = null } = locator.device ?? {};
+    return { percentage, text, fragment, fragment_progress, progress: xpointer, updated_at };
+  }
+
+  /**
+   * Dernière position d'une liseuse, avec le début de sa page si elle l'a envoyé. `progress` est vide si elle a été prise dans un
+   * doublon fusionné au contenu différent : ses repères mèneraient ailleurs dans ce livre.
+   */
+  devicePosition(userId: number, bookId: number): (ProgressRecord & { text: string | null }) | undefined {
+    const found = this.findForBook(userId, bookId);
+    if (!found) return undefined;
+    const row = this.db
+      .prepare<{ userId: number; bookId: number; progress: string }, { text: string }>(
+        `SELECT t.text FROM position_texts t WHERE t.user_id = @userId AND t.progress = @progress
+            AND t.document IN (SELECT partial_md5 FROM (${PROGRESS_FILES})) ORDER BY t.updated_at DESC LIMIT 1`,
+      )
+      .get({ userId, bookId, progress: found.progress });
+    const elsewhere = this.findOtherText(userId, found.document) !== null;
+    return { ...found, progress: elsewhere ? '' : found.progress, text: row?.text ?? null };
+  }
+
+  /** Garde le début de page de chaque fichier. Retourne les empreintes que le compte ne connaît pas. */
+  recordTexts(userId: number, deviceId: string, entries: PositionText[], now: number): string[] {
+    const run = this.db.transaction((): string[] => {
+      const save = this.db.prepare(
+        `INSERT OR REPLACE INTO position_texts (user_id, document, device_id, progress, text, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      const forget = this.db.prepare('DELETE FROM position_texts WHERE user_id = ? AND document = ? AND device_id = ?');
+      const ignored: string[] = [];
+      for (const { book, progress, text } of entries) {
+        if (this.findBookId(userId, book) === undefined) ignored.push(book);
+        else if (text === null) forget.run(userId, book, deviceId);
+        else save.run(userId, book, deviceId, progress, text, now);
+      }
+      return ignored;
+    });
+    return run.immediate();
   }
 
   /**

@@ -19,6 +19,9 @@ export interface UserRecord {
   time_format: TimeFormat;
   /** 1 : le tome suivant d'un livre terminé est marqué à envoyer. */
   auto_next_volume: number;
+  highlights_to_device: number;
+  shelves_to_device: number;
+  marks_to_device: number;
   /** 1 tant que le mot de passe est celui, temporaire, donné par un administrateur. */
   must_change_password: number;
   created_at: string;
@@ -56,6 +59,12 @@ export interface AccountSettings {
   date_format: DateFormat;
   time_format: TimeFormat;
   auto_next_volume: boolean;
+  /** Les surlignages du lecteur web sont envoyés aux liseuses. */
+  highlights_to_device: boolean;
+  /** Les étagères deviennent des collections sur les liseuses. */
+  shelves_to_device: boolean;
+  /** « Lu » et la note donnés sur le site sont reportés sur les liseuses. */
+  marks_to_device: boolean;
 }
 
 export interface NewUser {
@@ -122,17 +131,23 @@ export class UsersRepo {
 
   /** Les réglages absents de `settings` ne changent pas. */
   updateSettings(id: number, settings: { [Key in keyof AccountSettings]?: AccountSettings[Key] | undefined }): void {
+    const flag = (value: boolean | undefined): number | null => (value === undefined ? null : Number(value));
     this.db
       .prepare(
         `UPDATE users SET language = COALESCE(?, language), date_format = COALESCE(?, date_format),
-                time_format = COALESCE(?, time_format), auto_next_volume = COALESCE(?, auto_next_volume)
+                time_format = COALESCE(?, time_format), auto_next_volume = COALESCE(?, auto_next_volume),
+                highlights_to_device = COALESCE(?, highlights_to_device), shelves_to_device = COALESCE(?, shelves_to_device),
+                marks_to_device = COALESCE(?, marks_to_device)
           WHERE id = ?`,
       )
       .run(
         settings.language ?? null,
         settings.date_format ?? null,
         settings.time_format ?? null,
-        settings.auto_next_volume === undefined ? null : Number(settings.auto_next_volume),
+        flag(settings.auto_next_volume),
+        flag(settings.highlights_to_device),
+        flag(settings.shelves_to_device),
+        flag(settings.marks_to_device),
         id,
       );
   }
@@ -164,6 +179,11 @@ export class UsersRepo {
       return this.findAccount(id);
     });
     return run.immediate();
+  }
+
+  /** Noms des comptes, pour choisir avec qui partager. */
+  listNames(): Array<{ id: number; username: string }> {
+    return this.db.prepare<[], { id: number; username: string }>('SELECT id, username FROM users ORDER BY username COLLATE NOCASE').all();
   }
 
   setRole(actorId: number, id: number, role: Role): AccountSummary {
@@ -205,6 +225,14 @@ export class UsersRepo {
               .map((row) => row.id)
           : [];
       if (books === 'transfer') {
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO entry_shares (entry_id, user_id)
+             SELECT k.id, s.user_id FROM library_entries k JOIN library_entries e ON e.book_id = k.book_id AND e.user_id = ?
+               JOIN entry_shares s ON s.entry_id = e.id
+              WHERE k.id IN (SELECT value FROM json_each(?)) AND s.user_id != k.user_id`,
+          )
+          .run(id, JSON.stringify(transferredIds));
         this.db
           .prepare(
             `INSERT OR IGNORE INTO uploaded_files (user_id, hash_md5, partial_md5, book_id, edition, same_text)

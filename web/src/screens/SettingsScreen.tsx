@@ -2,6 +2,7 @@ import { useEffect, useId, useState, useSyncExternalStore, type FormEvent, type 
 import { ApiError, api, formatError, type AccountSettings, type ServerModule, type UserSession } from '../api';
 import { AccountSelect } from '../components/AccountSelect';
 import { AccountsPanel } from '../components/AccountsPanel';
+import { ApplicationRow } from '../components/ApplicationRow';
 import { CopyField } from '../components/CopyField';
 import { DateTimePickers } from '../components/DateTimePickers';
 import { DevicesPanel } from '../components/DevicesPanel';
@@ -159,6 +160,7 @@ export function SettingsScreen({
 
       <SettingsSection title={t('settings.library')}>
         <CountLink to="duplicates" place="settings" onNavigate={onNavigate} />
+        <ApplicationRow onNavigate={onNavigate} />
         <OfflineRow onNavigate={onNavigate} />
         {user.role === 'admin' && <LibraryMarkingPanel onUnauthorized={onUnauthorized} />}
       </SettingsSection>

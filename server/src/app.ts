@@ -452,6 +452,12 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use(createKosyncRouter({ config, users, access, progress, limiter: kosyncLimiter }));
 
+  // `share_target` du manifeste : le Service Worker de l'application installée prend cet envoi et ne laisse rien passer. S'il manque, le
+  // formulaire arrive ici, d'où qu'il vienne : son contenu est ignoré, et la page demande de recommencer.
+  app.post('/share', (_req, res) => {
+    res.redirect(303, '/share?problem=lost');
+  });
+
   const webDir = config.webDir;
   if (webDir) {
     app.get('/books/:id/read', createReaderPage(webDir));

@@ -48,10 +48,12 @@ describe('Service Worker', () => {
   const caches_ = new Map<string, Map<string, Response>>();
   let network: (request: Request) => Promise<Response>;
   let asked: string[];
+  let fullAt: number | null;
 
   beforeEach(() => {
     caches_.clear();
     asked = [];
+    fullAt = null;
     const html = withNonce('<html><script src="/assets/a.js"></script></html>', 'ancien');
     caches_.set('elzevir-shell-v1', new Map([
       ['/', new Response('application')],
@@ -71,8 +73,21 @@ describe('Service Worker', () => {
     };
     runInContext(source, createContext({
       self: { location: { origin: ORIGIN }, addEventListener: (type: string, handler: Handler) => void (handlers[type] = handler) },
-      caches: { match: async (key: string, { cacheName }: { cacheName: string }) => caches_.get(cacheName)?.get(new URL(key, ORIGIN).pathname)?.clone() },
-      fetch: fetch_, URL, Response, Request, Headers, setTimeout, clearTimeout, crypto, btoa, Uint8Array, String,
+      caches: {
+        open: async (name: string) => {
+          const cache = caches_.get(name) ?? caches_.set(name, new Map()).get(name)!;
+          return {
+            keys: async () => [...cache.keys()].map((path) => ({ url: ORIGIN + path })),
+            put: async (path: string, response: Response) => {
+              if (path.endsWith(`/${fullAt}`)) throw new DOMException('plein', 'QuotaExceededError');
+              cache.set(path, response);
+            },
+            delete: async (url: string) => cache.delete(new URL(url, ORIGIN).pathname),
+          };
+        },
+        match: async (key: string, { cacheName }: { cacheName: string }) => caches_.get(cacheName)?.get(new URL(key, ORIGIN).pathname)?.clone(),
+      },
+      fetch: fetch_, Date, Number, encodeURIComponent, URL, Response, Request, Headers, setTimeout, clearTimeout, crypto, btoa, Uint8Array, String,
     }));
   });
 
@@ -126,5 +141,53 @@ describe('Service Worker', () => {
     network = async () => new Response('réseau');
     expect([await body('/api/books/6/pages/2'), await body('/assets/a.js')]).toEqual(['page', 'code']);
     expect(asked).toEqual([]);
+  });
+
+  describe('fichiers partagés', () => {
+    async function share(files: File[], { path = '/share', mode = 'navigate', destination = 'document' } = {}): Promise<string | null> {
+      const form = new FormData();
+      for (const shared of files) form.append('books', shared);
+      const request = new Request(new URL(path, ORIGIN), { method: 'POST', body: form });
+      Object.defineProperties(request, { mode: { value: mode }, destination: { value: destination } });
+      let answer: Promise<Response> | null = null;
+      handlers['fetch']!({ request, respondWith: (response: Promise<Response>) => (answer = response) });
+      const response = await (answer as Promise<Response> | null);
+      if (response) expect(response.status).toBe(303);
+      return response?.headers.get('location') ?? null;
+    }
+    const stash = () => caches_.get('elzevir-shared') ?? new Map<string, Response>();
+
+    it('sont mis de côté pour l’écran de confirmation, sans rien demander au serveur', async () => {
+      caches_.set('elzevir-shared', new Map([['/share/1000000000000-x/0', new Response('oublié')], [`/share/${Date.now()}-x/0`, new Response('récent')]]));
+      network = down;
+      const location = new URL((await share([new File(['livre'], 'Les Marées.epub', { type: 'application/epub+zip' }), new File(['bd'], 'Carnet.cbz')]))!);
+      expect([location.origin, location.pathname]).toEqual([ORIGIN, '/share']);
+      const id = location.searchParams.get('id')!;
+      const { isShareId } = await import(pathToFileURL(fileURLToPath(new URL('../../web/src/install/shared.ts', import.meta.url))).href);
+      expect(isShareId(id)).toBe(true);
+      expect([...stash().keys()].filter((path) => !path.endsWith('-x/0'))).toEqual([`/share/${id}/0`, `/share/${id}/1`]);
+      expect(stash().has('/share/1000000000000-x/0')).toBe(false);
+      expect(stash().size).toBe(3);
+      const first = stash().get(`/share/${id}/0`)!;
+      expect(decodeURIComponent(first.headers.get('x-name')!)).toBe('Les Marées.epub');
+      expect(first.headers.get('x-size')).toBe('5');
+      expect(await first.text()).toBe('livre');
+      expect(asked).toEqual([]);
+    });
+
+    it('sans fichier, ou faute de place, l’écran le dit et rien ne reste', async () => {
+      expect(await share([])).toBe(`${ORIGIN}/share?problem=lost`);
+      fullAt = 1;
+      expect(await share([new File(['a'], 'a.epub'), new File(['b'], 'b.epub')])).toBe(`${ORIGIN}/share?problem=full`);
+      expect(stash().size).toBe(0);
+    });
+
+    it('n’arrivent que par une page entière, à cette seule adresse', async () => {
+      const files = [new File(['a'], 'a.epub')];
+      expect(await share(files, { destination: 'iframe' })).toBeNull();
+      expect(await share(files, { mode: 'cors', destination: '' })).toBeNull();
+      expect(await share(files, { path: '/api/books' })).toBeNull();
+      expect(stash().size).toBe(0);
+    });
   });
 });

@@ -13,7 +13,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **Send to e-reader**: flag a book, and it is downloaded at the next sync (OPDS catalog). With several paired e-readers, choose which ones receive it.
 - **The whole library on the e-reader**: browse, search and ask for any book from KOReader (companion plugin 1.6.1 or later).
 - **Progress sync**: the e-reader reports where you are (kosync), and the web reader picks up from there, and the other way round.
-- **Offline reading on a phone**: install the site as an application and keep the books you want; the position is synced when you are back online.
+- **On a phone or tablet**: install the site as an application and keep books to read offline; the position is synced when you are back online. On Android, share EPUB and CBZ files to it from other applications.
 - **Highlights and statistics**: passages highlighted on the e-reader or in the web reader, on both sides, with search and Markdown export; time read, reading calendar, time per book and books finished. Private to each account.
 - **Duplicates and missing volumes**: books that seem to be the same are listed, and you choose which to keep: reading data from both is combined. Series show the volumes you are missing.
 - **Ratings, reviews and a reading goal**: rate and review your books, on the site or on the e-reader (companion plugin 1.6.0 or later), and set a number of books to finish in the year. Private to each account.

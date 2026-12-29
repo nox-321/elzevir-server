@@ -40,7 +40,7 @@ export function MainNav({ route, modules, onNavigate }: MainNavProps) {
   const entries = useMemo(() => menuEntries(modules ?? [], language), [modules, language]);
   // La fiche d'un livre et sa modification dépendent de la bibliothèque.
   const inBook = route.kind === 'book' || route.kind === 'edit' || route.kind === 'enrich';
-  const activeKind = inBook ? 'library' : route.kind;
+  const activeKind = inBook ? 'library' : route.kind === 'application' ? 'settings' : route.kind;
   const activeModule = route.kind === 'module' ? route.moduleId : null;
 
   const handleClick: LinkClick = (event, path) => {

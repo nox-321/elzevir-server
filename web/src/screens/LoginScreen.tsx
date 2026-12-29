@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { api, formatError, type UserSession } from '../api';
+import { RichText } from '../i18n/RichText';
 import { useTranslate } from '../i18n/useTranslate';
+import { endFirstLaunch, isFirstLaunch } from '../install/install';
 
 interface LoginScreenProps {
   onSuccess: (user: UserSession) => void;
@@ -12,6 +14,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [firstLaunch] = useState(isFirstLaunch);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,6 +28,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     setError(null);
     try {
       const user = await api.login(trimmedUser, password);
+      endFirstLaunch();
       onSuccess(user);
     } catch (err) {
       setError(formatError(err));
@@ -41,7 +45,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
           <h1 id="login-title" className="login-title">
             Elzevir
           </h1>
-          <p className="login-subtitle">{t('login.subtitle')}</p>
+          <p className="login-subtitle">{t(firstLaunch ? 'login.firstLaunch' : 'login.subtitle')}</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
@@ -82,6 +86,15 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
             </p>
           )}
         </form>
+
+        {firstLaunch && (
+          <section className="card install-card login-offline" aria-labelledby="login-offline-title">
+            <h2 id="login-offline-title">{t('login.offlineTitle')}</h2>
+            <p>
+              <RichText text={t('login.offline')} />
+            </p>
+          </section>
+        )}
       </section>
     </main>
   );

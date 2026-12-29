@@ -1,8 +1,8 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { useTranslate } from '../i18n/useTranslate';
-import { uploadFraction, uploadLabel, type UploadItem } from '../uploads';
+import type { UploadItem } from '../uploads';
 import { PlusIcon } from './Icons';
-import { ProgressBar } from './ProgressBar';
+import { UploadList } from './UploadList';
 
 interface AddBooksPanelProps {
   items: readonly UploadItem[];
@@ -56,35 +56,7 @@ export function AddBooksPanel({ items, onAddFiles, onOpenBook }: AddBooksPanelPr
         </button>
       </section>
 
-      {items.length > 0 && (
-        <ul className="card upload-list" aria-label={t('uploads.list')}>
-          {items.map(({ id, fileName, state }) => {
-            const bookId = state.kind === 'done' || state.kind === 'error' ? state.bookId : null;
-            return (
-              <li key={id} className="upload-item">
-                <div className="upload-row">
-                  <span className="upload-name">{fileName}</span>
-                  <span className={`upload-state${state.kind === 'error' ? ' upload-state--error' : ''}`}>
-                    {uploadLabel(state)}
-                  </span>
-                </div>
-                <ProgressBar fraction={uploadFraction(state)} />
-                {state.kind === 'done' && state.duplicate && <p className="upload-duplicate">{t('uploads.duplicate', { title: state.duplicate.title })}</p>}
-                {bookId !== null && (
-                  <button
-                    type="button"
-                    className="btn-link"
-                    aria-label={t('book.openNamed', { title: fileName })}
-                    onClick={() => onOpenBook(bookId)}
-                  >
-                    {t('book.open')}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {items.length > 0 && <UploadList items={items} onOpenBook={onOpenBook} />}
     </div>
   );
 }

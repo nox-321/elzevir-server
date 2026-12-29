@@ -10,6 +10,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { IN_APP_STATE, isInApp, NO_LAYERS, parseLayers, type Layers, type LibraryPanel } from './layers';
 import { canOpenPanel } from './modulePanel';
 import { bookPath, editPath, enrichPath, libraryPath, PAIRING_PATH, pageTitle, parseRoute, type Route } from './routes';
+import { ApplicationScreen } from './screens/ApplicationScreen';
 import { BookDetailScreen } from './screens/BookDetailScreen';
 import { BookEditScreen } from './screens/BookEditScreen';
 import { CorrectionsScreen } from './screens/CorrectionsScreen';
@@ -22,6 +23,7 @@ import { ModuleScreen } from './screens/ModuleScreen';
 import { OfflineScreen } from './screens/OfflineScreen';
 import { PasswordChangeScreen } from './screens/PasswordChangeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { ShareScreen } from './screens/ShareScreen';
 import { ShelvesScreen } from './screens/ShelvesScreen';
 import { StatisticsScreen } from './screens/StatisticsScreen';
 import { TrashScreen } from './screens/TrashScreen';
@@ -279,6 +281,11 @@ export function App() {
     goBack(bookPath(bookId));
   }
 
+  function handleShareClosed(message?: string) {
+    if (message !== undefined) nextNoticeRef.current = () => notify('info', message);
+    goBack('/');
+  }
+
   async function handleLogout() {
     setLoggingOut(true);
     try {
@@ -391,6 +398,18 @@ export function App() {
           <DuplicatesScreen onNavigate={navigate} notify={notify} onUnauthorized={handleUnauthorized} />
         ) : route.kind === 'offline' ? (
           <OfflineScreen onBack={() => goBack('/settings')} />
+        ) : route.kind === 'application' ? (
+          <ApplicationScreen version={user.server_version ?? null} onBack={() => goBack('/settings')} onNavigate={navigate} />
+        ) : route.kind === 'share' ? (
+          <ShareScreen
+            key={route.shareId}
+            shareId={route.shareId}
+            problem={route.problem}
+            onOpenBook={navigateToBook}
+            onClose={handleShareClosed}
+            notify={notify}
+            onUnauthorized={handleUnauthorized}
+          />
         ) : route.kind === 'settings' ? (
           <SettingsScreen
             user={user}

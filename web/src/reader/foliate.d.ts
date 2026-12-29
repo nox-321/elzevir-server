@@ -109,6 +109,7 @@ declare module '@foliate/vendor/zip.js' {
     filename: string;
     uncompressedSize: number;
     getData(writer: BlobWriter): Promise<Blob>;
+    getData(writer: { writable: WritableStream<Uint8Array<ArrayBuffer>> }): Promise<unknown>;
   }
   export function configure(options: { useWebWorkers: boolean }): void;
   export class BlobReader {

@@ -6,6 +6,7 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import '@fontsource/literata/600.css';
 import { App } from './App';
+import { startInstall } from './install/install';
 import { startLanguageSync } from './i18n/language';
 import './styles.css';
 import { startThemeSync } from './theme';
@@ -17,6 +18,7 @@ if (!rootElement) {
 
 startThemeSync();
 startLanguageSync();
+startInstall();
 
 // Retour depuis le lecteur : le navigateur peut ressortir la page telle quelle, avec l'ancienne progression.
 window.addEventListener('pageshow', (event) => {

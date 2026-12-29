@@ -313,3 +313,31 @@ export function StarIcon({ size = 18, className }: IconProps) {
     </svg>
   );
 }
+
+/** « Partager », tel que Safari le dessine. */
+export function IosShareIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M12 15V3M8.5 6.5 12 3l3.5 3.5" />
+      <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" />
+    </svg>
+  );
+}
+
+/** « Sur l'écran d'accueil », tel que Safari le dessine. */
+export function AddToHomeIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <rect width="18" height="18" x="3" y="3" rx="4" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  );
+}
+
+export function ArrowDownIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+      <path d="M12 4v16M5.5 13.5 12 20l6.5-6.5" />
+    </svg>
+  );
+}

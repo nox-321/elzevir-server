@@ -1,6 +1,7 @@
 import { ApiError, api, formatError, type Book, type ComicLocator, type ReadingPosition } from '../api';
 import { getLanguage, t } from '../i18n/language';
 import { formatAuthors } from '../format';
+import { isInstalledHere } from '../install/installed';
 import { ageOf, PendingPositions, type Pending } from './positions';
 
 /** Livre gardé sur cet appareil. Son contenu est dans le cache `CACHE`, sous les adresses mêmes du serveur. */
@@ -25,6 +26,8 @@ export type OfflineEvent = { kind: 'ready'; title: string } | { kind: 'error'; m
 
 const INDEX_KEY = 'elzevir.offline';
 const CACHE = 'elzevir-books';
+/** Fichiers partagés par une autre application, voir `install/shared.ts`. Ils survivent à une session expirée, pas à une déconnexion. */
+const SHARED_CACHE = 'elzevir-shared';
 /** Attente au plus avant de renoncer à envoyer les positions, quand on ouvre un livre ou qu'on se déconnecte. */
 const SYNC_PATIENCE_MS = 4_000;
 
@@ -109,9 +112,10 @@ export async function openAccount(account: number): Promise<void> {
   writeIndex({ account, books: [] });
 }
 
-/** Déconnexion : rien ne reste. */
+/** Déconnexion : rien ne reste, partages en attente compris. */
 export async function eraseAccount(): Promise<void> {
   await eraseBooks();
+  if (canKeep) await caches.delete(SHARED_CACHE);
   positions.clear();
 }
 
@@ -126,6 +130,8 @@ export const eraseBooks = async (): Promise<void> => {
 };
 
 async function removeWorker(): Promise<void> {
+  // L'application installée en a besoin pour recevoir ce qu'on lui partage, même sans livre gardé ni session.
+  if (isInstalledHere()) return;
   // Son cache, le code de l'application, reste : s'il revient avant la fermeture de cette page, il ne se réinstalle pas.
   const registration = await navigator.serviceWorker.getRegistration('/');
   await registration?.unregister();
@@ -144,6 +150,11 @@ async function installWorker(): Promise<void> {
     worker.addEventListener('statechange', check);
     check();
   });
+}
+
+/** Application installée : ses partages arrivent au Service Worker. Un échec se rattrape au prochain lancement. */
+export function prepareShares(): void {
+  if (canKeep) void installWorker().catch(() => undefined);
 }
 
 /** Sans lui, `no-store` ajoute `no-cache`, et le serveur renverrait tout le livre. */

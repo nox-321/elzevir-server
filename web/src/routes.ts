@@ -9,6 +9,8 @@ export type Route =
   | { kind: 'corrections' }
   | { kind: 'duplicates' }
   | { kind: 'offline' }
+  | { kind: 'application' }
+  | { kind: 'share'; shareId: string | null; problem: 'lost' | 'full' | null }
   | { kind: 'settings'; pairing?: true }
   | { kind: 'module'; moduleId: string }
   | { kind: 'book'; bookId: number }
@@ -30,6 +32,12 @@ export function parseRoute(pathname: string, search: string): Route {
   if (pathname === CORRECTIONS_PATH) return { kind: 'corrections' };
   if (pathname === DUPLICATES_PATH) return { kind: 'duplicates' };
   if (pathname === OFFLINE_PATH) return { kind: 'offline' };
+  if (pathname === APPLICATION_PATH) return { kind: 'application' };
+  if (pathname === SHARE_PATH) {
+    const params = new URLSearchParams(search);
+    const problem = params.get('problem');
+    return { kind: 'share', shareId: params.get('id'), problem: problem === 'full' || problem === 'lost' ? problem : null };
+  }
   if (pathname === '/settings') {
     return new URLSearchParams(search).get('open') === 'pairing' ? { kind: 'settings', pairing: true } : { kind: 'settings' };
   }
@@ -49,6 +57,12 @@ export const DUPLICATES_PATH = '/duplicates';
 
 /** Livres gardés sur cet appareil. */
 export const OFFLINE_PATH = '/offline';
+
+/** Installation sur cet appareil. */
+export const APPLICATION_PATH = '/application';
+
+/** Fichiers partagés par une autre application ; aussi l'action de `share_target` dans `manifest.webmanifest`. */
+export const SHARE_PATH = '/share';
 
 /** Réglages, avec l'association d'une liseuse dépliée. */
 export const PAIRING_PATH = '/settings?open=pairing';
@@ -104,6 +118,10 @@ export function pageTitle(route: Route, moduleTitle?: string): string {
       return t('page.duplicates');
     case 'offline':
       return t('page.offline');
+    case 'application':
+      return t('page.application');
+    case 'share':
+      return t('page.share');
     case 'settings':
       return t('page.settings');
     case 'module':

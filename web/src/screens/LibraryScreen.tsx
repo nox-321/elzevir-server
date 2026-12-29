@@ -25,6 +25,7 @@ import { DEVICE_PILLS, FilterPanel, Pill, STATUS_PILLS } from '../components/Fil
 import { BackIcon, CloseIcon, FilterIcon, PlusIcon, SearchIcon, SelectIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
 import { SeriesGaps } from '../components/SeriesGaps';
+import { InstallBanner } from '../components/InstallBanner';
 import { SelectionBar } from '../components/SelectionBar';
 import { ShareDialog } from '../components/ShareDialog';
 import { ViewToggle } from '../components/ViewToggle';
@@ -781,6 +782,7 @@ export function LibraryScreen({
 
       {panel === null && !selecting && (
         <>
+          <InstallBanner />
           <BulkEditStatus version={bulkEdits} onProgress={() => void reload()} onUnauthorized={onUnauthorized} />
           <CountLink to="corrections" place="library" onNavigate={onNavigate} />
           <CountLink to="duplicates" place="library" onNavigate={onNavigate} />

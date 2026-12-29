@@ -12,5 +12,18 @@
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
-  ]
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "books",
+          "accept": ["application/epub+zip", "application/vnd.comicbook+zip", "application/x-cbz", ".epub", ".cbz"]
+        }
+      ]
+    }
+  }
 }

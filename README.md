@@ -35,7 +35,7 @@ EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in 
 
 | Highlights | Statistics |
 |---|---|
-| ![Highlights and notes sent by the e-reader, in the dark theme](docs/screenshots/highlights.png) | ![Time read and reading calendar](docs/screenshots/statistics.png) |
+| ![Highlights and notes sent by the e-reader, in the dark theme](docs/screenshots/highlights.png) | ![Time read, reading goal and reading calendar](docs/screenshots/statistics.png) |
 
 | Your e-readers and their settings backups | Pairing with a code |
 |---|---|
@@ -44,6 +44,10 @@ EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in 
 | Choosing which e-readers receive a book |
 |---|
 | ![Details of a book, with the menu of e-readers: received on one, waiting for the other](docs/screenshots/send.png) |
+
+| Changes made on the e-reader, to accept or ignore | Duplicates |
+|---|---|
+| ![A title, a series and authors changed on the e-reader, each with Accept and Ignore](docs/screenshots/corrections.png) | ![Two books with the same title and author, and the choice of the one to keep](docs/screenshots/duplicates.png) |
 
 | Library, dark theme | On a phone |
 |---|---|

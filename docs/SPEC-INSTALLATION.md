@@ -12,4 +12,8 @@ Statut : validé pour développement. Maquettes Android, iPhone, réglages.
 - « Partager » vers Elzevir (Android, application installée) : EPUB et CBZ, limites et droits actuels, écran de
   confirmation avant tout envoi ; résiste à une session expirée ; une page tierce ne doit pas pouvoir déclencher
   un ajout.
+- Barre de navigation d'Android : Chrome (153 et suivants) la peint avec le `theme_color` du manifeste, et ignore la balise meta
+  et `color-scheme`. D'où trois manifestes, qui ne diffèrent que par leurs couleurs : clair, sombre, et « Système » sans
+  `theme_color`, où la barre suit le téléphone. Même `id` : une application installée est mise à jour par Chrome, qui relit le
+  manifeste au lancement, une fois par jour au plus. iPhone et ordinateurs gardent le manifeste clair.
 - Français et anglais. CSP inchangée pour le lecteur. Version affichée inchangée.

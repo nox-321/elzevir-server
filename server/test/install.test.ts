@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { runInNewContext } from 'node:vm';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MEMBER_PASSWORD, MEMBER_USER, ApiClient, createTestContext } from './helpers/context.js';
 import { buildEpub } from './helpers/epub-fixture.js';
 
@@ -72,6 +73,46 @@ describe('« Partager » vers Elzevir', () => {
     expect(parseRoute(SHARE_PATH, '?id=a&problem=autre')).toEqual({ kind: 'share', shareId: 'a', problem: null });
     // Les changer ferait une autre application aux yeux d'Android.
     expect([id, start]).toEqual(['/', '/']);
+  });
+
+  it('les manifestes ne diffèrent que par leurs couleurs, et la page choisit selon le thème, sur Android seulement', async () => {
+    const manifest = (name: string) => JSON.parse(readFileSync(web(`public/${name}.webmanifest`), 'utf8'));
+    const { theme_color: light, background_color: background, ...rest } = manifest('manifest');
+    expect([light, background]).toEqual(['#F4F5F8', '#F4F5F8']);
+    expect(manifest('manifest-dark')).toEqual({ ...rest, theme_color: '#0E1117', background_color: '#0E1117' });
+    // Sans `theme_color`, la barre de navigation d'Android suit le téléphone.
+    expect(manifest('manifest-system')).toEqual({ ...rest, background_color: background });
+
+    const tag = /<link rel="manifest"[^>]*>/.exec(readFileSync(web('index.html'), 'utf8'))![0];
+    const script = readFileSync(web('public/theme-init.js'), 'utf8');
+    const { setThemeChoice } = await load('src/theme.ts');
+    /** Adresse posée au chargement par theme-init.js, puis par l'application quand on choisit ce thème. */
+    const hrefs = (userAgent: string, choice: string | null) => {
+      const pick = (apply: (scope: Record<string, any>) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const attributes = Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+        const dataset = Object.fromEntries(Object.entries(attributes).flatMap(([name, value]) => (name.startsWith('data-') ? [[name.slice(5), value]] : [])));
+        const link = { dataset, getAttribute: (name: string) => attributes[name] ?? null, setAttribute: (name: string, value: string) => void (attributes[name] = value) };
+        const window = { localStorage: { getItem: () => choice, setItem: () => undefined }, matchMedia: () => ({ matches: true }) };
+        const document = { documentElement: { dataset: {}, setAttribute: () => undefined }, querySelector: (selector: string) => (selector.startsWith('link') ? link : null) };
+        apply({ window, document, navigator: { userAgent } });
+        return attributes.href;
+      };
+      const atLoad = pick((scope) => runInNewContext(script, scope));
+      const inApp = pick((scope) => {
+        Object.entries(scope).forEach(([name, value]) => vi.stubGlobal(name, value));
+        try {
+          setThemeChoice(choice ?? 'system');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+      return [atLoad, inApp];
+    };
+    const both = (href: string) => [href, href];
+    expect(hrefs(ANDROID, 'dark')).toEqual(both('/manifest-dark.webmanifest'));
+    expect(hrefs(ANDROID, 'light')).toEqual(both('/manifest.webmanifest'));
+    expect(hrefs(ANDROID, null)).toEqual(both('/manifest-system.webmanifest'));
+    expect(hrefs(SAFARI('26.1'), 'dark')).toEqual(both('/manifest.webmanifest'));
   });
 
   it('un formulaire envoyé au serveur, d’où qu’il vienne, n’ajoute rien', async () => {

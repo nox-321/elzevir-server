@@ -7,7 +7,8 @@
     <meta name="theme-color" content="#F4F5F8" data-light="#F4F5F8" data-dark="#0E1117" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Sur Android, le choix de thème décide du manifeste : sa couleur est celle de la barre de navigation de l'application installée. -->
+    <link rel="manifest" href="/manifest.webmanifest" data-light="/manifest.webmanifest" data-dark="/manifest-dark.webmanifest" data-system="/manifest-system.webmanifest" />
     <title>Elzevir</title>
     <script src="/theme-init.js"></script>
   </head>

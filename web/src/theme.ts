@@ -26,6 +26,20 @@ function applyTheme(): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const color = meta?.dataset[theme];
   if (meta && color) meta.content = color;
+  applyManifest();
+}
+
+/**
+ * Chrome (153 et suivants) peint la barre de navigation d'Android avec le `theme_color` du manifeste, pas avec la balise meta. Avec
+ * « Système », le manifeste n'en donne pas : la barre suit alors le téléphone. L'application déjà installée est mise à jour par Chrome,
+ * qui la reconnaît à son `id`. Les autres appareils gardent le manifeste d'origine.
+ */
+function applyManifest(): void {
+  if (!/Android/.test(navigator.userAgent)) return;
+  const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  const href = link?.dataset[currentChoice];
+  // Réécrire la même adresse ferait relire le manifeste pour rien.
+  if (link && href && href !== link.getAttribute('href')) link.setAttribute('href', href);
 }
 
 function updateChoice(choice: ThemeChoice): void {

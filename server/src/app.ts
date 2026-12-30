@@ -1,5 +1,5 @@
 import path from 'node:path';
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import multer from 'multer';
 import { AttemptLimiter } from './auth/bruteforce.js';
 import { requireAdmin, type SessionService } from './auth/session.js';
@@ -11,6 +11,8 @@ import { maxMegabytes } from './formats.js';
 import { errorLanguage } from './i18n/request.js';
 import { msg } from './i18n/text.js';
 import { HttpError } from './lib/errors.js';
+import { isSecureRequest } from './lib/https.js';
+import { refuseForeignWrites } from './lib/origin.js';
 import { BulkEditor, type BulkEditorDeps } from './library/bulk-edit.js';
 import { LibraryMarking, type LibraryMarkingDeps } from './library/marking.js';
 import { RECEPTION_LIMITS, limitReception, type ReceptionLimits } from './lib/reception.js';
@@ -176,12 +178,18 @@ const MAX_JOURNAL_UPLOADS = 120;
 const CONTENT_SECURITY_POLICY =
   "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
-function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
-  next();
+/** Six mois. Sans `includeSubDomains` : les autres sous-domaines ne dépendent pas d'Elzevir. */
+const STRICT_TRANSPORT_SECURITY = 'max-age=15552000';
+
+function securityHeaders(trustProxy: number): RequestHandler {
+  return (req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    if (isSecureRequest(req, trustProxy)) res.setHeader('Strict-Transport-Security', STRICT_TRANSPORT_SECURITY);
+    next();
+  };
 }
 
 /** Ramène toute erreur à une `HttpError` ; une erreur imprévue est journalisée. */
@@ -243,12 +251,13 @@ export function createApp(deps: AppDeps): Express {
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
   app.use(limitReception(deps.reception ?? RECEPTION_LIMITS));
-  app.use(securityHeaders);
+  app.use(securityHeaders(config.trustProxy));
 
   app.get('/api/health', (_req, res) => {
     res.json({ state: 'OK' });
   });
 
+  app.use('/api', refuseForeignWrites(config.trustProxy));
   app.use('/api/modules/:id', createModuleRuntimeRouter({ modules: deps.modules, guards: [sessions.requireSession(), requireAdmin] }));
   app.use('/api', express.json({ limit: '100kb' }));
   app.use('/api/auth', createAuthRouter({ users, sessions, limiter, libraryMode: config.libraryMode }));

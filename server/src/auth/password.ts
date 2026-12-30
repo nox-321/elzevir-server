@@ -6,14 +6,32 @@ import { COMMON_PASSWORDS } from './common-passwords.js';
 
 export const MIN_PASSWORD_LENGTH = 12;
 
+/** Calculs argon2 simultanés : chacun prend 64 Mo et un des quatre fils de Node, dont les fichiers ont aussi besoin. */
+export const MAX_PARALLEL_HASHES = 2;
+
+let running = 0;
+const queue: (() => void)[] = [];
+
+async function inTurn<Result>(compute: () => Promise<Result>): Promise<Result> {
+  if (running < MAX_PARALLEL_HASHES) running += 1;
+  else await new Promise<void>((resolve) => queue.push(resolve)); // reçoit la place de celui qui finit
+  try {
+    return await compute();
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else running -= 1;
+  }
+}
+
 /** Hash argon2id (web). */
 export function hashPassword(password: string): Promise<string> {
-  return argon2.hash(password, { type: argon2.argon2id });
+  return inTurn(() => argon2.hash(password, { type: argon2.argon2id }));
 }
 
 export async function verifyPassword(hash: string, password: string): Promise<boolean> {
   try {
-    return await argon2.verify(hash, password);
+    return await inTurn(() => argon2.verify(hash, password));
   } catch {
     return false;
   }

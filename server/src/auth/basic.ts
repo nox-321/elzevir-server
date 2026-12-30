@@ -1,9 +1,10 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { HttpError } from '../lib/errors.js';
 import { isDeviceToken, type DeviceAccessRepo } from '../repos/device-access.js';
-import type { UsersRepo } from '../repos/users.js';
-import { AttemptLimiter, assertNotBlocked, clientKey } from './bruteforce.js';
-import { verifyAgainstDummy, verifyPassword } from './password.js';
+import type { UserRecord, UsersRepo } from '../repos/users.js';
+import { AttemptLimiter, assertNotBlocked, attemptPassword } from './bruteforce.js';
+import { isCurrentPassword } from './confirm.js';
+import { verifyAgainstDummy } from './password.js';
 import { passwordChangeRequired, type AuthUser } from './session.js';
 
 export const BASIC_REALM = 'Elzevir';
@@ -55,10 +56,14 @@ export function createBasicAuth(users: UsersRepo, access: DeviceAccessRepo, limi
       next();
       return;
     }
-    const user = users.findByUsername(credentials.username);
-    const valid = user ? await verifyPassword(user.password_hash, credentials.password) : (await verifyAgainstDummy(credentials.password), false);
+    let user: UserRecord | undefined;
+    const valid = await attemptPassword(limiter, req, async () => {
+      user = users.findByUsername(credentials.username);
+      if (user) return isCurrentPassword(users, user, credentials.password);
+      await verifyAgainstDummy(credentials.password);
+      return false;
+    });
     if (!user || !valid) {
-      limiter.recordFailure(clientKey(req));
       challenge(res);
       throw new HttpError(401, 'auth.badCredentials');
     }

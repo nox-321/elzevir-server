@@ -2,6 +2,8 @@ services:
   elzevir:
     build: .
     ports:
+      # Ouvert à tout le réseau. Avec un proxy HTTPS sur cette machine : "127.0.0.1:3000:3000".
+      # Sans proxy : mettre TRUST_PROXY=0 dans .env. Voir docs/INSTALL.md.
       - "3000:3000"
     env_file:
       - .env

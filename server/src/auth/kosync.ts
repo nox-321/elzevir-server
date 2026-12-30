@@ -3,7 +3,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { HttpError } from '../lib/errors.js';
 import type { DeviceAccessRepo } from '../repos/device-access.js';
 import type { UsersRepo } from '../repos/users.js';
-import { AttemptLimiter, assertNotBlocked, clientKey } from './bruteforce.js';
+import { AttemptLimiter, assertNotBlocked, networkKey } from './bruteforce.js';
 import type { AuthUser } from './session.js';
 
 function digest(value: string): Buffer {
@@ -45,7 +45,7 @@ export function createKosyncAuth(users: UsersRepo, access: DeviceAccessRepo, lim
     }
     const valid = user !== undefined && key !== undefined && constantTimeEquals(key.toLowerCase(), user.sync_key_md5.toLowerCase());
     if (!user || !valid) {
-      limiter.recordFailure(clientKey(req));
+      limiter.recordFailure(networkKey(req));
       throw new HttpError(401, 'auth.badSyncCredentials');
     }
     const authenticated: AuthUser = { id: user.id, username: user.username, role: user.role, language: user.language };

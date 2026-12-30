@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { AttemptLimiter, assertNotBlocked, clientKey } from '../auth/bruteforce.js';
+import { AttemptLimiter, assertNotBlocked, attemptPassword } from '../auth/bruteforce.js';
 import { confirmPassword, isCurrentPassword } from '../auth/confirm.js';
 import { hashPassword, findPasswordWeakness, verifyAgainstDummy } from '../auth/password.js';
 import type { SessionService } from '../auth/session.js';
@@ -75,12 +75,14 @@ export function createAuthRouter({ users, sessions, limiter, libraryMode }: Auth
   router.post('/login', async (req, res) => {
     assertNotBlocked(limiter, req);
     const { username, password } = parseWith(loginSchema, req.body);
-    const user = users.findByUsername(username);
-    const valid = user ? await isCurrentPassword(users, user, password) : (await verifyAgainstDummy(password), false);
-    if (!user || !valid) {
-      limiter.recordFailure(clientKey(req));
-      throw new HttpError(401, 'auth.badCredentials');
-    }
+    let user: UserRecord | undefined;
+    const valid = await attemptPassword(limiter, req, async () => {
+      user = users.findByUsername(username);
+      if (user) return isCurrentPassword(users, user, password);
+      await verifyAgainstDummy(password);
+      return false;
+    });
+    if (!user || !valid) throw new HttpError(401, 'auth.badCredentials');
     sessions.setCookie(req, res, sessions.create(user.id));
     res.json(toPublicUser(user, libraryMode));
   });
@@ -110,8 +112,7 @@ export function createAuthRouter({ users, sessions, limiter, libraryMode }: Auth
     const { current: currentPassword, next: nextPassword } = parseWith(passwordSchema, req.body);
     const user = req.user ? users.findById(req.user.id) : undefined;
     if (!user || !req.sessionId) throw new HttpError(401, 'auth.required');
-    if (!(await isCurrentPassword(users, user, currentPassword))) {
-      limiter.recordFailure(clientKey(req));
+    if (!(await attemptPassword(limiter, req, () => isCurrentPassword(users, user, currentPassword)))) {
       throw new HttpError(403, 'auth.wrongCurrentPassword');
     }
     const weakness = findPasswordWeakness(nextPassword);

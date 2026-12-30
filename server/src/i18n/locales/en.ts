@@ -26,6 +26,8 @@ export const en: Messages = {
   'request.unreadable': 'Unreadable request.',
   'request.rangeNotSatisfiable': 'Requested range is past the end of the file.',
   'request.routeNotFound': 'Route not found.',
+  'request.foreignOrigin':
+    'Request refused: it comes from another site. If you are on Elzevir itself, its proxy must pass the Host header (docs/INSTALL.md).',
   'request.methodNotAllowed': 'Method not allowed at this address.',
   'request.jsonExpected': 'Request body expected as application/json.',
 

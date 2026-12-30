@@ -130,8 +130,9 @@ describe('« Partager » vers Elzevir', () => {
       const response = await send('/share', headers);
       expect([response.status, response.headers.get('location')]).toEqual([303, '/share?problem=lost']);
     }
-    // Un site tiers n'a pas le cookie de session (SameSite=Lax) : l'envoi réel lui est refusé.
-    expect((await send('/api/books', { origin: 'https://ailleurs.example' })).status).toBe(401);
+    // L'envoi réel, lui, est refusé à un autre site, avec ou sans le cookie de session.
+    expect((await send('/api/books', { origin: 'https://ailleurs.example' })).status).toBe(403);
+    expect((await send('/api/books', { cookie: member.cookie, origin: 'https://ailleurs.example' })).status).toBe(403);
     expect(count()).toEqual(before);
     await context.close();
   });

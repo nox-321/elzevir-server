@@ -4,9 +4,16 @@ import { HttpError } from '../lib/errors.js';
 
 const SWEEP_THRESHOLD = 5_000;
 
-/** Compteur d'échecs en mémoire : au plus `maxFailures` échecs par clé (adresse IP) sur la fenêtre glissante. */
+/** Essais en cours de vérification pour une clé, et ceux qui attendent leur tour. */
+interface Pending {
+  count: number;
+  waiting: (() => void)[];
+}
+
+/** Compteur d'échecs en mémoire : au plus `maxFailures` échecs par clé (réseau du client) sur la fenêtre glissante. */
 export class AttemptLimiter {
   private readonly failures = new Map<string, number[]>();
+  private readonly pending = new Map<string, Pending>();
 
   constructor(
     private readonly maxFailures = 10,
@@ -36,15 +43,56 @@ export class AttemptLimiter {
     recent.push(this.now());
     this.failures.set(key, recent);
   }
-}
 
-export function clientKey(req: Request): string {
-  return req.ip ?? 'inconnu';
+  /**
+   * Réserve un essai avant sa vérification ; `settle` le compte ou le rend. Les essais en cours et les échecs ne dépassent
+   * jamais `maxFailures` : au-delà, celui-ci attend l'issue des autres, car une liseuse envoie beaucoup de requêtes valides
+   * à la fois. Renvoie 0 une fois l'essai réservé, sinon les secondes à attendre.
+   */
+  private async reserve(key: string): Promise<number> {
+    for (;;) {
+      const retryAfter = this.retryAfterSeconds(key);
+      if (retryAfter > 0) return retryAfter;
+      const pending = this.pending.get(key) ?? { count: 0, waiting: [] };
+      this.pending.set(key, pending);
+      if (this.recent(key).length + pending.count < this.maxFailures) {
+        pending.count += 1;
+        return 0;
+      }
+      await new Promise<void>((resolve) => pending.waiting.push(resolve));
+    }
+  }
+
+  private settle(key: string, failed: boolean): void {
+    if (failed) this.recordFailure(key);
+    const pending = this.pending.get(key);
+    if (!pending) return;
+    pending.count -= 1;
+    const free = this.maxFailures - this.recent(key).length - pending.count;
+    // Limite atteinte : tous repartent, avec un refus.
+    const woken = pending.waiting.splice(0, this.retryAfterSeconds(key) > 0 ? pending.waiting.length : Math.max(0, free));
+    if (pending.count === 0 && pending.waiting.length === 0) this.pending.delete(key);
+    for (const wake of woken) wake();
+  }
+
+  /** Lance `verify`, au plus `maxFailures` fois sans succès. Renvoie son résultat, ou les secondes à attendre. */
+  async attempt(key: string, verify: () => Promise<boolean>): Promise<boolean | number> {
+    const retryAfter = await this.reserve(key);
+    if (retryAfter > 0) return retryAfter;
+    let failed = false;
+    try {
+      const valid = await verify();
+      failed = !valid;
+      return valid;
+    } finally {
+      this.settle(key, failed);
+    }
+  }
 }
 
 /** Réseau du client : son adresse, ou son préfixe /64 en IPv6, où un seul abonné dispose de milliards d'adresses. */
 export function networkKey(req: Request): string {
-  const address = clientKey(req).replace(/^::ffff:(?=\d+\.)/i, '').replace(/%.*$/, '');
+  const address = (req.ip ?? 'inconnu').replace(/^::ffff:(?=\d+\.)/i, '').replace(/%.*$/, '');
   if (!isIPv6(address)) return address;
   const [head = '', tail] = address.toLowerCase().split('::');
   const groups = head === '' ? [] : head.split(':');
@@ -57,10 +105,19 @@ export function networkKey(req: Request): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-/** Lève une erreur 429 si l'adresse du client a dépassé le nombre d'échecs autorisé. */
+function tooManyAttempts(retryAfter: number): HttpError {
+  return new HttpError(429, 'auth.tooManyAttempts', { retryAfter });
+}
+
+/** Lève une erreur 429 si le réseau du client a dépassé le nombre d'échecs autorisé. */
 export function assertNotBlocked(limiter: AttemptLimiter, req: Request): void {
-  const retryAfter = limiter.retryAfterSeconds(clientKey(req));
-  if (retryAfter > 0) {
-    throw new HttpError(429, 'auth.tooManyAttempts', { retryAfter });
-  }
+  const retryAfter = limiter.retryAfterSeconds(networkKey(req));
+  if (retryAfter > 0) throw tooManyAttempts(retryAfter);
+}
+
+/** Vérifie un mot de passe : l'essai compte dès avant le calcul, et n'est rendu que s'il réussit. Même erreur 429. */
+export async function attemptPassword(limiter: AttemptLimiter, req: Request, verify: () => Promise<boolean>): Promise<boolean> {
+  const result = await limiter.attempt(networkKey(req), verify);
+  if (typeof result === 'number') throw tooManyAttempts(result);
+  return result;
 }

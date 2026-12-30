@@ -27,6 +27,8 @@ export const fr = {
   'request.unreadable': 'Requête illisible.',
   'request.rangeNotSatisfiable': 'Partie demandée au-delà de la fin du fichier.',
   'request.routeNotFound': 'Route introuvable.',
+  'request.foreignOrigin':
+    'Demande refusée : elle vient d’un autre site. Si vous êtes bien sur Elzevir, son proxy doit transmettre l’en-tête Host (docs/INSTALL.md).',
   'request.methodNotAllowed': 'Méthode non autorisée à cette adresse.',
   'request.jsonExpected': 'Corps attendu en application/json.',
 

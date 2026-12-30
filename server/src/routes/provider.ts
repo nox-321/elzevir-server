@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { assertNotBlocked, clientKey, type AttemptLimiter } from '../auth/bruteforce.js';
+import { assertNotBlocked, networkKey, type AttemptLimiter } from '../auth/bruteforce.js';
 import { passwordChangeRequired } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { depositBook, type DepositDeps } from '../epub/deposit.js';
@@ -63,7 +63,7 @@ export function createProviderRouter({ config, tokens, limiter, uploadLimiter, e
     try {
       identify(req, res, tokenHash);
     } catch (error) {
-      if (error instanceof HttpError && error.status === 401) limiter.recordFailure(clientKey(req));
+      if (error instanceof HttpError && error.status === 401) limiter.recordFailure(networkKey(req));
       throw error;
     }
     tokens.markUsed(tokenHash);

@@ -23,17 +23,25 @@ Edit `.env`:
 |---|---|
 | `ADMIN_PASSWORD` | **required**, 12 characters minimum, not a common password. For example the output of `openssl rand -base64 24` |
 | `ADMIN_USER` | `admin` by default |
-| `TRUST_PROXY` | number of reverse proxies in front of the server: `1` by default, `0` if there is none |
+| `TRUST_PROXY` | number of reverse proxies in front of the server: `1` by default; **`0` if there is none** ([why](#who-can-reach-port-3000)) |
 | `DEFAULT_LANGUAGE` | `fr` by default; `en` for an English catalog and English e-reader messages |
 
 Leave `OPDS_ALLOW_HTTP=false`: `true` lets passwords travel unencrypted. `PORT` and `DATA_DIR` are set by `docker-compose.yml`.
 
-If the proxy runs on the same machine, make the server reachable only through it, in `docker-compose.yml`:
+### Who can reach port 3000
 
-```yaml
-    ports:
-      - "127.0.0.1:3000:3000"
-```
+`docker-compose.yml` opens port 3000 to the whole network, and Docker bypasses most host firewalls, `ufw` included. The server believes what its proxy says about each client (address, HTTPS), so nobody else should be able to say it:
+
+- **Proxy on the same machine**: make the server reachable only through it, in `docker-compose.yml`:
+
+  ```yaml
+      ports:
+        - "127.0.0.1:3000:3000"
+  ```
+
+- **Proxy in a container of the same Docker network**: remove `ports` altogether.
+- **Proxy on another machine**: let only that machine reach the port.
+- **No proxy**, on a trusted home network: set `TRUST_PROXY=0`. Do not expose the server to the Internet this way: nothing is encrypted.
 
 Then:
 
@@ -52,7 +60,8 @@ The logs are in French. `Compte administrateur « admin » créé.` confirms tha
 The proxy has to:
 
 - send `X-Forwarded-Proto: https` to the server, which `TRUST_PROXY=1` tells it to believe;
-- overwrite that header when a client sends it;
+- overwrite that header when a client sends it, and set `X-Forwarded-For`, which failed logins are counted by;
+- pass the address typed in the browser, in `Host` or `X-Forwarded-Host`: changes that come from another site are refused;
 - accept request bodies of 310 MB: 300 MB for the largest comic (CBZ), plus the form around it;
 - leave time for these uploads to arrive. The server allows one hour for a book, as long as data keeps coming, and 5 minutes for any other request.
 
@@ -64,9 +73,9 @@ elzevir.example.com {
 }
 ```
 
-Other proxies need two settings, or large uploads fail:
+Other proxies need some settings, or large uploads fail:
 
-- **nginx** refuses bodies over 1 MB by default: `client_max_body_size 310m;`.
+- **nginx** refuses bodies over 1 MB by default: `client_max_body_size 310m;`. It passes no address by itself: add `proxy_set_header Host $http_host;`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Forwarded-Proto $scheme;`.
 - **Traefik** 3 cuts any request that takes more than 60 seconds to arrive. Raise `entryPoints.<name>.transport.respondingTimeouts.readTimeout` to `3600s` on the HTTPS entry point ([details](DEPLOY.md#envoi-de-gros-fichiers), in French).
 
 A service in front of your proxy may have its own limit: Cloudflare, for one, refuses bodies over 100 MB on its free plan.
@@ -79,6 +88,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://elzevir.example.com/opds/      
 ```
 
 `403` instead of `401` means that the server did not see an HTTPS request: check `X-Forwarded-Proto` and `TRUST_PROXY`.
+
+Over HTTPS, the server tells browsers to use only HTTPS for this name for the next six months (HSTS), without touching its subdomains. This covers every port of the name: if the same machine also serves something over plain HTTP, give Elzevir a name of its own.
+
+The e-reader plugin checks the certificate. One from Let's Encrypt works as is, provided the proxy sends the whole chain (`fullchain.pem`). For a self-signed one, or one from a private authority, the plugin has [an option](https://github.com/nox-321/elzevir-companion/blob/main/docs/GUIDE.md#certificates).
 
 ## 3. First login
 

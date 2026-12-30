@@ -43,7 +43,7 @@ Domaine d'exemple : `elzevir.example.com`. Installation courte avec Docker Compo
 | `TRASH_RETENTION_DAYS` | `30` | purge auto de la corbeille |
 | `DEFAULT_LANGUAGE` | `fr` | langue du catalogue OPDS et des messages à la liseuse, pour les comptes en langue « Automatique » (`fr` ou `en`) ; toute autre valeur empêche le démarrage |
 | `OPDS_ALLOW_HTTP` | `false` | **jamais** `true` en production (Basic auth en clair) |
-| `TRUST_PROXY` | `1` | un proxy (Traefik) devant l'app : rend `X-Forwarded-Proto` crédible |
+| `TRUST_PROXY` | `1` | un proxy (Traefik) devant l'app : rend `X-Forwarded-Proto` crédible. `0` sans proxy ([pourquoi](INSTALL.md#who-can-reach-port-3000)) |
 | `LIBRARY_MODE` | `private` | `private` : bibliothèques séparées, partage livre par livre ; `shared` : bibliothèque commune (cf. « Bibliothèque commune ou séparée ») ; toute autre valeur empêche le démarrage |
 | `MODULES_ENABLED` | `false` | `true` autorise les modules (cf. « Modules ») ; toute autre valeur que `true` ou `false` empêche le démarrage |
 | `GOOGLE_BOOKS_API_KEY` | (facultative) | enrichissement des fiches via Google Books ; sans elle, Open Library seul |

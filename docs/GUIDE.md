@@ -100,7 +100,7 @@ In production, put an HTTPS reverse proxy in front: OPDS, backups, inventory, hi
 | `ADMIN_USER`, `ADMIN_PASSWORD` | account created on first start |
 | `DATA_DIR` | database, books, covers and fonts (`/data` in Docker, **back it up**) |
 | `BACKUP_DIR` | folder of the automatic copies of the server (`DATA_DIR/backups` by default) |
-| `TRUST_PROXY` | number of proxies in front of the app (1 behind Traefik) |
+| `TRUST_PROXY` | number of proxies in front of the app (1 behind Traefik, **0 without a proxy**: see [Who can reach port 3000](INSTALL.md#who-can-reach-port-3000)) |
 | `DEFAULT_LANGUAGE` | `fr` (default) or `en`: OPDS catalog and e-reader messages, for accounts whose language is set to automatic |
 | `LIBRARY_MODE` | `private` (default): separate libraries, sharing book by book. `shared`: one library for all accounts. See [Sharing](#sharing) |
 | `MODULES_ENABLED` | `false` (default) or `true`: allows [modules](MODULES.md), code that runs inside the server |

@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import { HttpError } from '../lib/errors.js';
 import type { UserRecord, UsersRepo } from '../repos/users.js';
-import { assertNotBlocked, clientKey, type AttemptLimiter } from './bruteforce.js';
+import { assertNotBlocked, attemptPassword, type AttemptLimiter } from './bruteforce.js';
 import { verifyPassword } from './password.js';
 
 /** Le compte est relu après le calcul : il a pu être supprimé, ou son mot de passe réinitialisé, entre-temps. */
@@ -18,8 +18,7 @@ export async function confirmPassword(
   assertNotBlocked(limiter, req);
   const user = req.user ? users.findById(req.user.id) : undefined;
   if (!user) throw new HttpError(401, 'auth.required');
-  if (!(await isCurrentPassword(users, user, password))) {
-    limiter.recordFailure(clientKey(req));
+  if (!(await attemptPassword(limiter, req, () => isCurrentPassword(users, user, password)))) {
     throw new HttpError(403, 'auth.wrongPassword');
   }
   return user;

@@ -451,6 +451,12 @@ export class BooksRepo {
       .all(ownerId);
   }
 
+  /** Le compte voit au moins un livre, corbeille comprise. */
+  hasAny(ownerId: number): boolean {
+    const known = this.db.prepare<[number], number>(`SELECT EXISTS (SELECT 1 FROM ${LIBRARY} b WHERE b.user_id = ?)`).pluck().get(ownerId);
+    return known === 1;
+  }
+
   /** Étiquettes des livres visibles, les plus portées d'abord ; celles qui ne diffèrent que par la casse ou les accents n'en font qu'une. */
   listTags(ownerId: number): TagSummary[] {
     return this.db

@@ -8,6 +8,8 @@ import { useTranslate } from './i18n/useTranslate';
 import { eraseAccount, eraseBooks, getOffline, onOfflineEvent, openAccount, refreshBooks, subscribeToOffline, syncPositions } from './offline/books';
 import { OfflineBanner } from './components/OfflineBanner';
 import { IN_APP_STATE, isInApp, NO_LAYERS, parseLayers, type Layers, type LibraryPanel } from './layers';
+import { device, useInstall } from './install/install';
+import { focusById } from './focus';
 import { canOpenPanel } from './modulePanel';
 import { bookPath, editPath, enrichPath, libraryPath, PAIRING_PATH, pageTitle, parseRoute, type Route } from './routes';
 import { ApplicationScreen } from './screens/ApplicationScreen';
@@ -157,6 +159,14 @@ export function App() {
     [notify, t],
   );
 
+  // L'application installée se signale au serveur : le guide de l'ordinateur coche alors cette étape.
+  const { isInstalled } = useInstall();
+  const mustReportInstall = isInstalled && device.system !== 'other' && user?.app_installed === false && !user.must_change_password;
+  useEffect(() => {
+    if (!mustReportInstall) return;
+    api.updateAccount({ app_installed: true }).then(handleSettingsChange, () => undefined);
+  }, [mustReportInstall, handleSettingsChange]);
+
   const signedOut = !user;
   const mustChangePassword = user?.must_change_password === true;
   const screen = screenKey(route);
@@ -250,6 +260,17 @@ export function App() {
 
   // Le volet de filtres peut être ouvert par-dessus la sélection.
   const stopSelecting = useCallback(() => closeLayers(viewRef.current.layers.panel ? 2 : 1), [closeLayers]);
+
+  async function hideGuide() {
+    try {
+      handleSettingsChange(await api.updateAccount({ show_guide: false }));
+      notify('info', t('start.hidden'));
+      focusById('library-title');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) handleUnauthorized();
+      else notify('error', formatError(err));
+    }
+  }
 
   async function restoreBook(bookId: number) {
     setNotice(null);
@@ -434,6 +455,7 @@ export function App() {
           />
         ) : (
           <LibraryScreen
+            guide={user.role === 'admin' && user.show_guide ? { phoneDone: user.app_installed, onHide: hideGuide } : null}
             libraryMode={user.library_mode}
             shelfId={route.shelfId}
             onShelfChange={handleShelfFilterChange}

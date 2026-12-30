@@ -7,11 +7,12 @@ import { CloseIcon } from './Icons';
 import { InstallButton } from './InstallButton';
 
 /** Proposition d'installer l'application, en haut de la bibliothèque : voir `bannerFor`. */
-export function InstallBanner() {
+export function InstallBanner({ guided }: { /** Le guide « Pour commencer » le propose déjà. */ guided: boolean }) {
   const t = useTranslate();
   const { banner } = useInstall();
   if (banner === null) return null;
   if (banner === 'open-safari') return <OpenInSafari />;
+  if (guided) return null;
   const apple = isApple(device);
   return (
     <section className="install-banner" aria-labelledby="install-banner-title">

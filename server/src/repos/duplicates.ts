@@ -1,4 +1,5 @@
 import type { Db } from '../db.js';
+import { areTitlesDifferent } from '../enrich/text.js';
 import { normalizeIsbn } from '../epub/normalize.js';
 import { HttpError } from '../lib/errors.js';
 import { currentValues } from '../library/fields.js';
@@ -15,6 +16,11 @@ export type DuplicateReason = (typeof DUPLICATE_REASONS)[number];
 export interface DuplicateGroup {
   reasons: DuplicateReason[];
   books: BookRecord[];
+  /**
+   * Entrée → sous-groupe. Deux livres de sous-groupes différents n'ont en commun que l'ISBN, avec des titres nettement
+   * différents : l'un porte sans doute l'ISBN d'un autre livre. Ils sont signalés, sans que la fusion soit proposée d'office.
+   */
+  clusters: Map<number, number>;
 }
 
 type Candidate = BookRow & { uuid: string; found_uuid: string | null };
@@ -97,13 +103,18 @@ export class DuplicatesRepo {
     );
     const isDismissed = (a: Candidate, b: Candidate) => dismissed.has(`${Math.min(a.book_id, b.book_id)} ${Math.max(a.book_id, b.book_id)}`);
 
-    const parents = candidates.map((_, index) => index);
-    const find = (index: number): number => {
-      let root = index;
-      while (parents[root] !== root) root = parents[root]!;
-      parents[index] = root;
-      return root;
+    const createSets = () => {
+      const parents = candidates.map((_, index) => index);
+      const find = (index: number): number => {
+        let root = index;
+        while (parents[root] !== root) root = parents[root]!;
+        parents[index] = root;
+        return root;
+      };
+      return { parents, find };
     };
+    const { parents, find } = createSets();
+    const likely = createSets();
     const reasons = new Map<number, Set<DuplicateReason>>();
     const link = (reason: DuplicateReason, keysOf: (book: Candidate) => string[], differ?: (a: Candidate, b: Candidate) => boolean): void => {
       const buckets = new Map<string, number[]>();
@@ -114,7 +125,10 @@ export class DuplicatesRepo {
         bucket.forEach((a, position) => {
           for (const b of bucket.slice(position + 1)) {
             const [first, second] = [candidates[a]!, candidates[b]!];
-            if ((find(a) === find(b) && reasons.get(find(a))?.has(reason)) || isDismissed(first, second) || differ?.(first, second)) continue;
+            const isLinked = find(a) === find(b) && reasons.get(find(a))?.has(reason);
+            if ((isLinked && likely.find(a) === likely.find(b)) || isDismissed(first, second) || differ?.(first, second)) continue;
+            if (reason !== 'isbn' || !areTitlesDifferent(first.title, second.title)) likely.parents[likely.find(b)] = likely.find(a);
+            if (isLinked) continue;
             const [kept, merged] = [find(a), find(b)];
             parents[merged] = kept;
             reasons.set(kept, new Set([...(reasons.get(kept) ?? []), ...(reasons.get(merged) ?? []), reason]));
@@ -138,13 +152,23 @@ export class DuplicatesRepo {
     );
 
     const groups = new Map<number, Candidate[]>();
-    candidates.forEach((book, index) => groups.set(find(index), [...(groups.get(find(index)) ?? []), book]));
+    const clusters = new Map<number, number>();
+    candidates.forEach((book, index) => {
+      groups.set(find(index), [...(groups.get(find(index)) ?? []), book]);
+      clusters.set(book.id, likely.find(index));
+    });
     return [...groups]
       .filter(([, books]) => books.length > 1)
       .map(([root, books]) => ({
         reasons: DUPLICATE_REASONS.filter((reason) => reasons.get(root)?.has(reason)),
         books: books.map(({ uuid: _uuid, found_uuid: _found, ...row }) => toBookRecord(row)),
+        clusters: new Map(books.map(({ id }) => [id, clusters.get(id)!])),
       }));
+  }
+
+  /** Nombre de livres en double : tous ceux des groupes. */
+  countBooks(userId: number): number {
+    return this.list(userId).reduce((total, { books }) => total + books.length, 0);
   }
 
   /** Ce compte peut-il écarter ce livre ? Partagé aussi par un autre, il resterait visible : c'est lui qu'il faut garder. */

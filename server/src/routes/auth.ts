@@ -26,6 +26,8 @@ const accountSchema = z
     highlights_to_device: z.boolean(),
     shelves_to_device: z.boolean(),
     marks_to_device: z.boolean(),
+    show_guide: z.boolean(),
+    app_installed: z.boolean(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: issueKey('validation.nothingToChange') });
@@ -56,6 +58,8 @@ function toPublicUser(user: UserRecord, libraryMode: LibraryMode): Record<string
     highlights_to_device: user.highlights_to_device === 1,
     shelves_to_device: user.shelves_to_device === 1,
     marks_to_device: user.marks_to_device === 1,
+    show_guide: user.show_guide === 1,
+    app_installed: user.app_installed === 1,
     must_change_password: user.must_change_password === 1,
     library_mode: libraryMode,
     server_version: SERVER_VERSION,

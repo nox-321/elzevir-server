@@ -255,6 +255,7 @@ export function createBooksRouter({ books, shelves, progress, inventories, acces
       total: page.total,
       page: page.page,
       perPage: page.perPage,
+      has_books: books.hasAny(owner),
       has_device: inventories.knowsDevice(owner),
       ...sending(owner),
     });

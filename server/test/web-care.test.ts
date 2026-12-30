@@ -24,6 +24,7 @@ const book = (id: number, change: object = {}) => ({
   shared_with: 0,
   can_share: true,
   shared_elsewhere: false,
+  cluster: 0,
   ...change,
 });
 
@@ -38,8 +39,19 @@ describe('choix du livre à garder', () => {
 
   it('n’écarte ni le livre gardé, ni ceux laissés de côté, ni ceux d’un autre compte', () => {
     const books = [book(1), book(2), book(3), book(4, { can_remove: false })];
-    const removed = duplicates.booksToRemove(books, 1, new Set([3]));
+    const removed = duplicates.booksToRemove(books, 1, new Map([[3, false]]));
     expect(removed.map(({ id }: { id: number }) => id)).toEqual([2]);
+  });
+
+  it('ne propose pas d’office un livre au même ISBN mais au titre différent', () => {
+    const books = [book(1), book(2), book(3, { cluster: 2 })];
+    const removed = (keep: number, choices: Array<[number, boolean]> = []) =>
+      duplicates.booksToRemove(books, keep, new Map(choices)).map(({ id }: { id: number }) => id);
+    expect(removed(1)).toEqual([2]);
+    expect(removed(3)).toEqual([]);
+    expect(removed(1, [[3, true]])).toEqual([2, 3]);
+    expect([1, 2, 3].map((id) => duplicates.isDoubtful(books[id - 1], books[0]))).toEqual([false, false, true]);
+    expect(duplicates.isDoubtful(books[2], undefined)).toBe(false);
   });
 
   it('annonce le partage que la fusion étend', () => {

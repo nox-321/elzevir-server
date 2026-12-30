@@ -178,4 +178,30 @@ describe('Runner de migrations SQLite', () => {
       db.close();
     }
   });
+
+  it.each([
+    ['vide', 0],
+    ['déjà remplie', 1],
+  ])('032 : bibliothèque %s, le guide n’apparaît qu’à l’administrateur d’un serveur sans livres', (_, books) => {
+    const dbPath = makeTempDbPath();
+    const migrationsDir = makeTempDir();
+    const files = readdirSync(MIGRATIONS_DIR);
+    for (const name of files.filter((file) => file < '032')) copyFileSync(path.join(MIGRATIONS_DIR, name), path.join(migrationsDir, name));
+    const old = openDatabase(dbPath, migrationsDir);
+    const user = old.prepare("INSERT INTO users (username, password_hash, sync_key_md5, role) VALUES (?, 'x', 'x', ?)");
+    user.run('admin', 'admin');
+    user.run('membre', 'member');
+    const book = old.prepare("INSERT INTO books (title, sort_title, authors_json, file_path, file_hash_md5, file_size, uuid) VALUES ('a', 'a', '[]', 'a', 'a', 1, 'u')");
+    for (let i = 0; i < books; i += 1) book.run();
+    old.close();
+    const db = openDatabase(dbPath);
+    try {
+      expect(db.prepare('SELECT show_guide, app_installed FROM users ORDER BY id').all()).toEqual([
+        { show_guide: books === 0 ? 1 : 0, app_installed: 0 },
+        { show_guide: 0, app_installed: 0 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
 });

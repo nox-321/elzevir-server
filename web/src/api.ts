@@ -25,6 +25,10 @@ export interface AccountSettings {
   shelves_to_device: boolean;
   /** « Lu » et la note donnés sur le site vont sur les liseuses. */
   marks_to_device: boolean;
+  /** Guide « Pour commencer » dans la bibliothèque ; les administrateurs seuls le voient. */
+  show_guide: boolean;
+  /** Application déjà ouverte, installée, sur un téléphone ou une tablette. */
+  app_installed: boolean;
 }
 
 export interface UserSession extends AccountSettings {
@@ -431,6 +435,8 @@ export interface DuplicateBook extends Book {
   reading_seconds: number;
   /** Faux : reçu d'un autre compte, ou partagé aussi par un autre. Il ne peut qu'être gardé. */
   can_remove: boolean;
+  /** Deux livres d'un groupe où ce numéro diffère ont le même ISBN, mais des titres nettement différents. */
+  cluster: number;
 }
 
 export interface DuplicateGroup {
@@ -483,6 +489,8 @@ export interface BookListResponse {
   total: number;
   page: number;
   perPage: number;
+  /** Un livre au moins, corbeille comprise, quels que soient les filtres. */
+  has_books: boolean;
   /** Une liseuse au moins s'est déjà manifestée. */
   has_device: boolean;
   send_devices: SendDevice[];

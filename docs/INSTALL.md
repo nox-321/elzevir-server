@@ -84,6 +84,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://elzevir.example.com/opds/      
 
 Open `https://elzevir.example.com` and log in with `ADMIN_USER` and `ADMIN_PASSWORD`. Both are only read while the database has no account: change the password later in Settings, not in `.env`. Create the other accounts in Settings → Accounts.
 
+The library is empty: **Getting started** lists the first three steps, and ticks them as you go.
+
+![The Getting started guide, with two steps out of three done](screenshots/getting-started.png)
+
 ### Remove the initial password
 
 Once you have logged in, `ADMIN_PASSWORD` and `ADMIN_USER` are no longer used. Do not leave a password lying around:

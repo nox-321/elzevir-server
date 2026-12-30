@@ -21,6 +21,7 @@ import { CountLink } from '../components/CountLink';
 import { AddBooksPanel } from '../components/AddBooksPanel';
 import { BookCard, menuTriggerId, type ViewMode } from '../components/BookCard';
 import { BulkEditStatus } from '../components/BulkEditStatus';
+import { GettingStarted } from '../components/GettingStarted';
 import { DEVICE_PILLS, FilterPanel, Pill, STATUS_PILLS } from '../components/FilterPanel';
 import { BackIcon, CloseIcon, FilterIcon, PlusIcon, SearchIcon, SelectIcon } from '../components/Icons';
 import type { Notify } from '../components/Notice';
@@ -53,6 +54,8 @@ import { afterLongPressRelease } from '../useLongPress';
 import { useUploads } from '../useUploads';
 
 interface LibraryScreenProps {
+  /** Guide « Pour commencer » ; `null` si ce compte ne le voit pas. */
+  guide: { phoneDone: boolean; onHide: () => Promise<void> } | null;
   libraryMode: LibraryMode;
   /** Étagère affichée ; portée par l'adresse (`/?shelf=<id>`). */
   shelfId: number | null;
@@ -100,6 +103,7 @@ function isUnauthorized(error: unknown): boolean {
 }
 
 export function LibraryScreen({
+  guide,
   libraryMode,
   shelfId,
   onShelfChange,
@@ -137,6 +141,8 @@ export function LibraryScreen({
   const [ratingFilter, setRatingFilter] = useState<RatingFilter | null>(null);
   const [sort, setSort] = useState<BookSort>('added');
   const [hasDevice, setHasDevice] = useState(true);
+  /** `null` tant que la première réponse n'est pas là. */
+  const [hasBooks, setHasBooks] = useState<boolean | null>(null);
   const [sending, setSending] = useState<SendOptions>(NO_SEND_OPTIONS);
   const [seriesFilter, setSeriesFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
@@ -200,12 +206,13 @@ export function LibraryScreen({
       ...(sort === 'added' ? {} : { sort }),
     };
     try {
-      const { items, total: count, has_device, send_devices, send_choice } = await api.listBooks({ ...filters, page, perPage: PER_PAGE });
+      const { items, total: count, has_books, has_device, send_devices, send_choice } = await api.listBooks({ ...filters, page, perPage: PER_PAGE });
       if (loadId !== lastLoadRef.current) return;
       setBooks(items);
       setSendMenuId((current) => (items.some(({ id }) => id === current) ? current : null));
       setTotal(count);
       setHasDevice(has_device);
+      setHasBooks(has_books);
       setSending({ devices: send_devices, choice: send_choice });
       // La page a pu disparaître (livres supprimés ou sortis du filtre).
       if (items.length === 0 && page > 1) setPage(Math.max(1, Math.min(page - 1, Math.ceil(count / PER_PAGE))));
@@ -782,7 +789,15 @@ export function LibraryScreen({
 
       {panel === null && !selecting && (
         <>
-          <InstallBanner />
+          {guide && hasBooks !== null && (
+            <GettingStarted
+              done={{ book: hasBooks, device: hasDevice, phone: guide.phoneDone }}
+              onAddBook={() => onOpenPanel('import')}
+              onNavigate={onNavigate}
+              onHide={guide.onHide}
+            />
+          )}
+          <InstallBanner guided={guide !== null && !guide.phoneDone} />
           <BulkEditStatus version={bulkEdits} onProgress={() => void reload()} onUnauthorized={onUnauthorized} />
           <CountLink to="corrections" place="library" onNavigate={onNavigate} />
           <CountLink to="duplicates" place="library" onNavigate={onNavigate} />

@@ -3,7 +3,7 @@ import { ApiError, api, formatError, type DuplicateBook, type DuplicateGroup } f
 import { BookCover } from '../components/BookCover';
 import { ConfirmActions } from '../components/ConfirmActions';
 import type { Notify } from '../components/Notice';
-import { becomesShared, booksToRemove, suggestedKeep } from '../duplicates';
+import { becomesShared, booksToRemove, isDoubtful, suggestedKeep } from '../duplicates';
 import { focusById } from '../focus';
 import { formatAuthors, formatDuration, formatFileSize, formatSeries, formatSqlDate, formatStatus } from '../format';
 import { useLanguage, useTranslate } from '../i18n/useTranslate';
@@ -131,21 +131,31 @@ function DuplicateCard({ group: { books, reasons }, busy, onNavigate, onMerge, o
   const t = useTranslate();
   const id = useId();
   const [keep, setKeep] = useState(() => suggestedKeep(books));
-  const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
+  /** Cases que l'on a changées ; les autres suivent `booksToRemove`. */
+  const [choices, setChoices] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [asked, setAsked] = useState(false);
   const kept = books.find((book) => book.id === keep);
-  const removed = booksToRemove(books, keep, excluded);
+  const removed = booksToRemove(books, keep, choices);
   const title = kept?.title ?? books[0]?.title ?? '';
   // À partir de trois, l'un d'eux peut être un autre livre.
   const selectable = books.length > 2;
+  const dismissed = books.filter((book) => choices.get(book.id) !== false);
 
-  function toggle(bookId: number) {
+  function choose(book: DuplicateBook, included: boolean) {
     setAsked(false);
-    setExcluded((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(bookId)) next.add(bookId);
+    setChoices((prev) => {
+      const next = new Map(prev).set(book.id, included);
+      // Revenue à son état de départ, la case n'est plus un choix.
+      if (included !== isDoubtful(book, kept)) next.delete(book.id);
       return next;
     });
+  }
+
+  /** Ce que l'on avait laissé de côté le reste ; ce que l'on avait coché l'était pour un autre livre à garder. */
+  function changeKeep(bookId: number) {
+    setAsked(false);
+    setKeep(bookId);
+    setChoices((prev) => new Map([...prev].filter(([, included]) => !included)));
   }
 
   return (
@@ -161,10 +171,7 @@ function DuplicateCard({ group: { books, reasons }, busy, onNavigate, onMerge, o
                 type="radio"
                 name={`${id}-keep`}
                 checked={book.id === keep}
-                onChange={() => {
-                  setAsked(false);
-                  setKeep(book.id);
-                }}
+                onChange={() => changeKeep(book.id)}
               />
               <span className="duplicate-cover">
                 <BookCover src={book.has_cover ? api.coverUrl(book) : null} title={book.title} authors="" format={book.format} compact lazy />
@@ -173,13 +180,14 @@ function DuplicateCard({ group: { books, reasons }, busy, onNavigate, onMerge, o
             </label>
             <div className="duplicate-options">
               <BookLink book={book} onNavigate={onNavigate} />
-              {selectable && book.id !== keep && book.can_remove && (
+              {(selectable || isDoubtful(book, kept)) && book.id !== keep && book.can_remove && (
                 <label className="duplicate-include">
-                  <input type="checkbox" checked={!excluded.has(book.id)} onChange={() => toggle(book.id)} />
+                  <input type="checkbox" checked={removed.includes(book)} onChange={(event) => choose(book, event.target.checked)} />
                   {t('duplicates.include')}
                 </label>
               )}
             </div>
+            {isDoubtful(book, kept) && <p className="duplicate-doubt">{t('duplicates.doubtful')}</p>}
             {!book.can_remove && <p className="muted">{t(book.can_delete ? 'duplicates.sharedElsewhere' : 'duplicates.received')}</p>}
           </div>
         ))}
@@ -213,8 +221,8 @@ function DuplicateCard({ group: { books, reasons }, busy, onNavigate, onMerge, o
             type="button"
             className="btn"
             aria-label={t('duplicates.dismissNamed', { title })}
-            disabled={busy || books.length - excluded.size < 2}
-            onClick={() => onDismiss(books.filter((book) => !excluded.has(book.id)))}
+            disabled={busy || dismissed.length < 2}
+            onClick={() => onDismiss(dismissed)}
           >
             {t('duplicates.dismiss')}
           </button>

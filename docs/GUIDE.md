@@ -14,6 +14,7 @@ The web interface is available in French and English; more languages can be adde
 
 ### Web library
 
+- **Getting started**: on a new, empty library, the administrator sees three steps: add a book, pair an e-reader, install Elzevir on a phone. Each ticks itself once done. The guide can be folded; **Hide** removes it for good from that account, and Settings → Library brings it back. Other accounts, and libraries that already had books, do not see it.
 - Separate accounts: each user only sees their own books, plus the ones others choose to **share**, with all accounts or with chosen ones, for one book or a whole selection. Or one **common library** for everyone (`LIBRARY_MODE=shared`).
 - **Duplicates are stored once**: a file another account already has joins your library without a second copy. States, shelves, progress, trash and e-reader flags stay personal; the book's details are common, so a correction applies to every account that sees the book.
 - **Account management** for administrators, in Settings → Accounts: create accounts, reset passwords, change roles, delete accounts (the books nobody else has are taken over or erased).
@@ -30,6 +31,7 @@ The web interface is available in French and English; more languages can be adde
 - List or grid view, light and dark themes, mobile and desktop.
 - **Web reader**: table of contents, text size, paginated or scrolled, resume where you left off. Scripts embedded in books are blocked.
 - **Highlighting in the web reader** (EPUB, except fixed-layout books): select a passage and pick a color, or the pencil to add a note. Tap a highlight to change its note or color, or to delete it; the quote button lists those of the book, the e-reader's included, and goes to them. The book file itself is never changed.
+  ![Choosing the color of a highlight in the web reader](screenshots/web-highlight.png)
 - **Installation on a phone or tablet**: over HTTPS, the library offers to install Elzevir as an application, with an icon and in full screen. On Android, **Install** opens the browser's own window, or shows where to find it in the browser's menu; on an iPhone or iPad, the three steps are explained. "×" hides the offer for 30 days; Settings → Library → Application always has it, along with the number and size of the books kept offline. On an iPhone or iPad, log in again in the application: it does not share Safari's session.
 - **Share to Elzevir** (Android, installed application, Chrome and similar browsers): share EPUB or CBZ files from another application, choose Elzevir, check the list, then **Add**. Nothing is sent to the server before that, and the limits are those of any upload. If the session has expired, or without a connection, the files wait on the phone, for an hour at most; logging out erases them. If the application was installed before this feature existed, Android offers Elzevir in its share menu only once the browser has updated the application, which can take a few days; reinstalling it does it at once. An application that does not give the type of the file (EPUB or CBZ) does not list Elzevir: use **Add books**.
 - **Offline reading**: **Keep offline**, in a book's details or its "⋯" menu, copies the book to this device; EPUB and CBZ. Without a connection, the application opens on the list of these books. Your position is kept on the device and sent when the server answers again, dated from when you were reading: it never replaces a more recent position of an e-reader or another browser. A correction, a deletion or the end of a share is applied to the copies the next time you open the site.
@@ -125,9 +127,9 @@ The file contains the password hashes and the modules' secrets: keep it safe. Re
 
 ### Duplicates
 
-Settings → Library → **Duplicates**, or the banner in the library, lists the books you see that have the same Elzevir identifier, the same ISBN, or the same title and an author in common (case, accents and punctuation aside). Two different volumes of a series are never brought together by title or ISBN. **Nothing is merged without your approval.**
+Settings → Library → **Duplicates**, or the banner in the library, which counts the books concerned, lists the books you see that have the same Elzevir identifier, the same ISBN, or the same title and an author in common (case, accents and punctuation aside). Two different volumes of a series are never brought together by title or ISBN. **Nothing is merged without your approval.**
 
-- **Merge**: choose the book to keep. The other goes to the trash, after confirmation. With three books or more, untick those that are something else.
+- **Merge**: choose the book to keep. The other goes to the trash, after confirmation. With three books or more, untick those that are something else. A book with the same ISBN but a clearly different title is pointed out and left unticked: some publishers reuse an ISBN. Tick it if it really is the same book.
 - What you have on both is combined on the book you keep: the most advanced state and position, highlights, reading time, shelves, pending sends, the latest rating. Two different reviews are put one after the other. For the other accounts that had the discarded book in a common library, the same applies.
 - **E-readers download nothing again.** A copy of the discarded book that stays on an e-reader is still recognized as the book you keep. If the two files differ, positions are not exchanged between them, since they would not point to the same place: the site shows the most advanced one.
 - A book received from another account, or that another account also shares, can be kept but not discarded. If the discarded book was shared, the one you keep becomes shared.
@@ -154,6 +156,8 @@ Settings → Library → **Mark the library** (administrators) writes each book'
 | Delete | removes it from your library | no | whoever added it, or an administrator: removed for everyone |
 
 In `private` mode, **Share…** on a book, or on a selection, offers nobody, all accounts on the server, or the accounts you choose: to choose, every account sees the names of the others. A book shared with chosen accounts exists for them only, everywhere: site, catalog, e-reader, covers and files. A book shared with everyone also appears for accounts created later. The accounts chosen are kept while the book is in the trash, and forgotten once it is erased.
+
+![Sharing a book with chosen accounts](screenshots/share.png)
 
 States, shelves and progress always stay personal. When a book is no longer shared, it disappears for the others; their progress and shelves come back if it is shared again. In `private` mode, administrators do not see other people's private books.
 

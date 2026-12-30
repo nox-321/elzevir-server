@@ -62,11 +62,11 @@ export function createDuplicatesRouter({ duplicates, books, shelves, progress, a
       reading_seconds: seconds.get(book.id) ?? 0,
       can_remove: DuplicatesRepo.canRemove(book),
     });
-    res.json(groups.map(({ reasons, books: found }) => ({ reasons, books: found.map(describe) })));
+    res.json(groups.map(({ reasons, books: found, clusters }) => ({ reasons, books: found.map((book) => ({ ...describe(book), cluster: clusters.get(book.id) })) })));
   });
 
   router.get('/count', (req, res) => {
-    res.json({ count: duplicates.list(userId(req)).length });
+    res.json({ count: duplicates.countBooks(userId(req)) });
   });
 
   router.post('/merge', async (req, res) => {

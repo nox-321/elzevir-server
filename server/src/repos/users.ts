@@ -22,6 +22,8 @@ export interface UserRecord {
   highlights_to_device: number;
   shelves_to_device: number;
   marks_to_device: number;
+  show_guide: number;
+  app_installed: number;
   /** 1 tant que le mot de passe est celui, temporaire, donné par un administrateur. */
   must_change_password: number;
   created_at: string;
@@ -65,6 +67,10 @@ export interface AccountSettings {
   shelves_to_device: boolean;
   /** « Lu » et la note donnés sur le site sont reportés sur les liseuses. */
   marks_to_device: boolean;
+  /** Guide « Pour commencer » dans la bibliothèque ; les administrateurs seuls le voient. */
+  show_guide: boolean;
+  /** Application déjà ouverte, installée, sur un téléphone ou une tablette. */
+  app_installed: boolean;
 }
 
 export interface NewUser {
@@ -109,10 +115,21 @@ export class UsersRepo {
     return this.db.prepare<[string], UserRecord>('SELECT * FROM users WHERE username = ?').get(username);
   }
 
+  /** Le premier administrateur d'un serveur sans livres reçoit le guide « Pour commencer ». */
   create(user: NewUser): UserRecord {
     const result = this.db
-      .prepare('INSERT INTO users (username, password_hash, sync_key_md5, role, must_change_password) VALUES (?, ?, ?, ?, ?)')
-      .run(user.username, user.passwordHash, user.syncKeyMd5, user.role, user.mustChangePassword ? 1 : 0);
+      .prepare(
+        `INSERT INTO users (username, password_hash, sync_key_md5, role, must_change_password, show_guide)
+         VALUES (@username, @passwordHash, @syncKeyMd5, @role, @mustChange,
+                 @role = 'admin' AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin') AND NOT EXISTS (SELECT 1 FROM books))`,
+      )
+      .run({
+        username: user.username,
+        passwordHash: user.passwordHash,
+        syncKeyMd5: user.syncKeyMd5,
+        role: user.role,
+        mustChange: user.mustChangePassword ? 1 : 0,
+      });
     const created = this.findById(Number(result.lastInsertRowid));
     if (!created) throw new Error("Création de l'utilisateur impossible.");
     return created;
@@ -137,7 +154,8 @@ export class UsersRepo {
         `UPDATE users SET language = COALESCE(?, language), date_format = COALESCE(?, date_format),
                 time_format = COALESCE(?, time_format), auto_next_volume = COALESCE(?, auto_next_volume),
                 highlights_to_device = COALESCE(?, highlights_to_device), shelves_to_device = COALESCE(?, shelves_to_device),
-                marks_to_device = COALESCE(?, marks_to_device)
+                marks_to_device = COALESCE(?, marks_to_device), show_guide = COALESCE(?, show_guide),
+                app_installed = COALESCE(?, app_installed)
           WHERE id = ?`,
       )
       .run(
@@ -148,6 +166,8 @@ export class UsersRepo {
         flag(settings.highlights_to_device),
         flag(settings.shelves_to_device),
         flag(settings.marks_to_device),
+        flag(settings.show_guide),
+        flag(settings.app_installed),
         id,
       );
   }

@@ -162,7 +162,23 @@ export function SettingsScreen({
         <CountLink to="duplicates" place="settings" onNavigate={onNavigate} />
         <ApplicationRow onNavigate={onNavigate} />
         <OfflineRow onNavigate={onNavigate} />
-        {user.role === 'admin' && <LibraryMarkingPanel onUnauthorized={onUnauthorized} />}
+        {user.role === 'admin' && (
+          <>
+            <LibraryMarkingPanel onUnauthorized={onUnauthorized} />
+            <AccountSelect
+              setting="show_guide"
+              value={user.show_guide}
+              title={t('settings.guide.show')}
+              hint={t('settings.guide.showHint')}
+              options={[
+                { value: true, label: t('settings.guide.shown') },
+                { value: false, label: t('settings.guide.hidden') },
+              ]}
+              onChange={onSettingsChange}
+              onUnauthorized={onUnauthorized}
+            />
+          </>
+        )}
       </SettingsSection>
 
       <SettingsSection title={t('settings.account')}>

@@ -2364,7 +2364,8 @@ button.book-title-btn:hover .book-title {
   transition: transform 0.15s;
 }
 
-.settings-row-btn[aria-expanded='true'] .settings-chevron {
+.settings-row-btn[aria-expanded='true'] .settings-chevron,
+.start-head [aria-expanded='true'] .settings-chevron {
   transform: rotate(90deg);
 }
 
@@ -3449,6 +3450,12 @@ a.settings-row-btn {
   cursor: pointer;
 }
 
+.duplicate-doubt {
+  margin-top: 0.375rem;
+  padding-inline-start: calc(20px + 48px + 1.5rem);
+  font-weight: 600;
+}
+
 /* Tomes manquants */
 
 .series-gaps {
@@ -4452,4 +4459,116 @@ input.goal-input {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+/* Guide « Pour commencer » */
+
+.start-guide {
+  margin-bottom: 0.875rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.start-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.875rem 0.25rem 0.5rem;
+}
+
+.start-head h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.start-head h2 button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.start-progress {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.start-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0.25rem 0.875rem 0.875rem;
+  list-style: none;
+}
+
+.start-steps[hidden] {
+  display: none;
+}
+
+.start-step {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.start-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.start-step--done .start-mark {
+  color: var(--on-accent-soft);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.start-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.start-text h3 {
+  font-size: 0.9375rem;
+  line-height: 28px;
+}
+
+.start-step--done h3 {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.start-text p {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.start-actions a {
+  text-decoration: none;
 }

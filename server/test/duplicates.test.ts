@@ -75,6 +75,26 @@ describe('Doublons : détection', () => {
     expect(duplicates.list(admin)[0]!.reasons).toEqual(['identifier', 'isbn', 'title']);
   });
 
+  it('signale à part un livre qui n’a en commun que l’ISBN, et compte les livres', async () => {
+    await start();
+    const isbn = '9782070360024';
+    const [a, b] = [add({ title: 'Dune', isbn }), add({ title: 'Dune : roman', isbn, authors: [] })];
+    const other = add({ title: 'Le Jardinier de nuit', isbn, authors: [] });
+    const volume = add({ title: 'Dune, tome 2', isbn, authors: [] });
+    const [group, ...rest] = duplicates.list(admin);
+    expect(rest).toEqual([]);
+    expect(duplicates.countBooks(admin)).toBe(4);
+    const cluster = ({ id }: { id: number }) => group!.clusters.get(id);
+    expect(cluster(a)).toBe(cluster(b));
+    expect(new Set([a, other, volume].map(cluster)).size).toBe(3);
+    // Rapproché aussi par son titre d'un livre du groupe : plus de doute.
+    const link = add({ title: 'Le Jardinier de nuit', authors: [] });
+    const [again] = duplicates.list(admin);
+    expect(again!.clusters.get(link.id)).toBe(again!.clusters.get(other.id));
+    expect(again!.clusters.get(link.id)).not.toBe(again!.clusters.get(a.id));
+    expect(duplicates.countBooks(member)).toBe(0);
+  });
+
   it('retient « pas des doublons », compte par compte, et ne dit rien des livres des autres', async () => {
     await start();
     const [a, b] = [add(), add()];
@@ -362,6 +382,8 @@ describe('Doublons : retour en arrière', () => {
     const listed = (await other.request('GET', '/api/duplicates')).body as Array<{ reasons: string[]; books: Array<Record<string, unknown>> }>;
     expect(listed).toMatchObject([{ reasons: ['title'], books: [{ can_remove: true, highlights: 0, reading_seconds: 0 }, {}, {}] }]);
     expect(JSON.stringify(listed)).not.toMatch(/book_id|uuid|file_path/);
+    expect(new Set(listed[0]!.books.map((book) => book['cluster'])).size).toBe(1);
+    expect((await other.request('GET', '/api/duplicates/count')).body).toEqual({ count: 3 });
     expect((await client.request('GET', '/api/duplicates')).body).toEqual([]);
     expect((await client.request('POST', '/api/duplicates/merge', { json: { keep: ids[0], remove: [ids[1]] } })).status).toBe(409);
     expect((await other.request('POST', '/api/duplicates/merge', { json: { keep: ids[0], remove: [ids[1], ids[1]] } })).status).toBe(400);

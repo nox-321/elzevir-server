@@ -617,6 +617,29 @@ export const en: Messages = {
   'settings.nextVolume.hint':
     'When you finish a book in a series, the next volume is sent to the e-reader, unless it is already there or already started.',
 
+  'settings.guide.show': '“Getting started” guide',
+  'settings.guide.shown': 'Shown',
+  'settings.guide.hidden': 'Hidden',
+  'settings.guide.showHint': 'The first steps, at the top of the library',
+
+  'start.title': 'Getting started',
+  'start.progress': '{done} of {total}',
+  'start.ready': 'All set',
+  'start.done': 'Done',
+  'start.hide': 'Hide',
+  'start.hidden': 'Guide hidden. You can still find it in the settings.',
+  'start.book': 'Add a book',
+  'start.book.text': 'An EPUB or CBZ file, from this device.',
+  'start.device': 'Pair an e-reader',
+  'start.device.text':
+    'Install the <b>Elzevir plugin</b> in KOReader, open <b>Elzevir settings…</b> then <b>Pair with a code</b>, and type here the code it shows.',
+  'start.device.module': 'Get the plugin',
+  'start.device.moduleUrl': 'https://github.com/nox-321/elzevir-companion#installation',
+  'start.device.action': 'Type the code',
+  'start.phone': 'Install on your phone',
+  'start.phone.text': 'An icon on the home screen, and books to read offline.',
+  'start.phone.action': 'Show me how',
+
   'pairing.title': 'Pair an e-reader',
   'pairing.hint': 'With a code, without typing a password on the e-reader',
   'pairing.intro':
@@ -947,6 +970,7 @@ export const en: Messages = {
   'duplicates.reason.title': 'Same title and author',
   'duplicates.choose': 'Book to keep',
   'duplicates.include': 'Merge',
+  'duplicates.doubtful': 'Same ISBN, but a different title: it may be another book. Tick it to merge it.',
   'duplicates.open': 'View details',
   'duplicates.time': '{time} read',
   'duplicates.highlights': { one: '{count} highlight', other: '{count} highlights' },

@@ -125,6 +125,17 @@ export function compareTitles(a: string, b: string): TitleRank {
   return (2 * common) / (left.length + right.length) >= 0.8 ? 1 : 0;
 }
 
+/** Le second titre est le premier, suivi d'un sous-titre. Un numéro annonce plutôt un autre tome. */
+function isSubtitled(title: string, longer: string): boolean {
+  const [main = '', ...rest] = longer.split(/\s*[:([–—]\s*|\s+-\s+/);
+  return rest.length > 0 && !/\d/.test(rest.join(' ')) && compareTitles(title, main) === 2;
+}
+
+/** Titres trop différents pour être ceux du même livre, dans deux fichiers au même ISBN. */
+export function areTitlesDifferent(a: string, b: string): boolean {
+  return compareTitles(a, b) === 0 && !isSubtitled(a, b) && !isSubtitled(b, a);
+}
+
 export interface TitleReading {
   title: string;
   series: string | null;

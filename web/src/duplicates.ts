@@ -22,9 +22,15 @@ function compare(a: readonly number[], b: readonly number[]): number {
   return index === -1 ? 0 : (a[index] ?? 0) - (b[index] ?? 0);
 }
 
-/** Livres à mettre à la corbeille si l'on garde `keep`, sans ceux que l'on a laissés de côté. */
-export function booksToRemove(books: readonly DuplicateBook[], keep: number | null, excluded: ReadonlySet<number>): DuplicateBook[] {
-  return books.filter((book) => book.id !== keep && book.can_remove && !excluded.has(book.id));
+/** Même ISBN que le livre gardé, mais titre nettement différent : sans doute un autre livre. */
+export function isDoubtful(book: DuplicateBook, kept: DuplicateBook | undefined): boolean {
+  return kept !== undefined && book.cluster !== kept.cluster;
+}
+
+/** Livres à mettre à la corbeille si l'on garde `keep`. Sans choix de l'utilisateur, ceux qui sont douteux restent. */
+export function booksToRemove(books: readonly DuplicateBook[], keep: number | null, choices: ReadonlyMap<number, boolean>): DuplicateBook[] {
+  const kept = books.find((book) => book.id === keep);
+  return books.filter((book) => book.id !== keep && book.can_remove && (choices.get(book.id) ?? !isDoubtful(book, kept)));
 }
 
 /** Le livre gardé sera vu de plus de comptes, car l'un des livres écartés l'est. */

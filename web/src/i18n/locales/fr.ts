@@ -621,6 +621,29 @@ export const fr = {
   'settings.nextVolume.hint':
     'Quand vous terminez un livre d’une série, le tome suivant est envoyé à la liseuse, s’il n’y est pas déjà et n’est pas commencé.',
 
+  'settings.guide.show': 'Guide « Pour commencer »',
+  'settings.guide.shown': 'Affiché',
+  'settings.guide.hidden': 'Masqué',
+  'settings.guide.showHint': 'Les premières étapes, en haut de la bibliothèque',
+
+  'start.title': 'Pour commencer',
+  'start.progress': '{done} sur {total}',
+  'start.ready': 'Tout est prêt',
+  'start.done': 'Fait',
+  'start.hide': 'Masquer',
+  'start.hidden': 'Guide masqué. Il reste disponible dans les réglages.',
+  'start.book': 'Ajouter un livre',
+  'start.book.text': 'Un fichier EPUB ou CBZ, depuis cet appareil.',
+  'start.device': 'Associer une liseuse',
+  'start.device.text':
+    'Installez le <b>module Elzevir</b> dans KOReader, ouvrez <b>Réglages Elzevir…</b> puis <b>Associer avec un code</b>, et saisissez ici le code affiché.',
+  'start.device.module': 'Obtenir le module',
+  'start.device.moduleUrl': 'https://github.com/nox-321/elzevir-companion/blob/main/docs/README.fr.md#installation',
+  'start.device.action': 'Saisir le code',
+  'start.phone': 'Installer sur le téléphone',
+  'start.phone.text': 'Une icône sur l’écran d’accueil, et des livres à lire hors ligne.',
+  'start.phone.action': 'Voir comment',
+
   'pairing.title': 'Associer une liseuse',
   'pairing.hint': 'Avec un code, sans mot de passe à saisir sur la liseuse',
   'pairing.intro':
@@ -956,6 +979,7 @@ export const fr = {
   'duplicates.reason.title': 'Même titre et même auteur',
   'duplicates.choose': 'Livre à garder',
   'duplicates.include': 'À fusionner',
+  'duplicates.doubtful': 'Même ISBN, mais titre différent\u00a0: c’est peut-être un autre livre. Cochez-le pour le fusionner.',
   'duplicates.open': 'Voir la fiche',
   'duplicates.time': '{time} de lecture',
   'duplicates.highlights': { one: '{count} citation', other: '{count} citations' },

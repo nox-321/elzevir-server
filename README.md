@@ -41,17 +41,17 @@ EPUB (100 MB at most) and CBZ (300 MB) only. DRM-protected books do not open in 
 |---|---|
 | ![An e-reader's contents and settings backups](docs/screenshots/settings.png) | ![Entering the code shown by the e-reader, and the paired e-readers](docs/screenshots/pairing.png) |
 
-| Choosing which e-readers receive a book |
-|---|
-| ![Details of a book, with the menu of e-readers: received on one, waiting for the other](docs/screenshots/send.png) |
+| Choosing which e-readers receive a book | Library, dark theme |
+|---|---|
+| ![Details of a book, with the menu of e-readers: received on one, waiting for the other](docs/screenshots/send.png) | ![The library, in the dark theme](docs/screenshots/library-dark.png) |
 
 | Changes made on the e-reader, to accept or ignore | Duplicates |
 |---|---|
 | ![A title, a series and authors changed on the e-reader, each with Accept and Ignore](docs/screenshots/corrections.png) | ![Two books with the same title and author, and the choice of the one to keep](docs/screenshots/duplicates.png) |
 
-| Library, dark theme | On a phone |
-|---|---|
-| ![The library, in the dark theme](docs/screenshots/library-dark.png) | <img src="docs/screenshots/mobile.png" alt="The library on a phone, in the dark theme" width="240"> |
+| On a phone | Installing it | Books kept offline |
+|---|---|---|
+| <img src="docs/screenshots/mobile.png" alt="The library on a phone, in the dark theme" width="240"> | <img src="docs/screenshots/install.png" alt="The three steps to install Elzevir on an iPhone" width="240"> | <img src="docs/screenshots/offline.png" alt="The books kept on the phone, in the dark theme" width="240"> |
 
 ## Quick start
 
@@ -64,7 +64,7 @@ cp .env.example .env    # set ADMIN_PASSWORD (12 characters minimum)
 docker compose up -d
 ```
 
-Open `http://localhost:3000` and log in as `admin`. The catalog and e-reader messages are in French by default: set `DEFAULT_LANGUAGE=en` in `.env` for English.
+Open `http://localhost:3000` and log in as `admin`: a short **Getting started** guide shows what to do first. The catalog and e-reader messages are in French by default: set `DEFAULT_LANGUAGE=en` in `.env` for English.
 
 To connect an e-reader, put an HTTPS reverse proxy in front of the server: the OPDS catalog refuses plain HTTP. [Installing the server](docs/INSTALL.md) covers it step by step, with backups and updates.
 

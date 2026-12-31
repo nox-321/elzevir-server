@@ -197,7 +197,7 @@ The version shown at the bottom of Settings comes from `server/package.json`. It
 - [`PROVIDER-API.md`](PROVIDER-API.md): sending a book from another program.
 - [`MODULES.md`](MODULES.md): installing and writing modules.
 - [`TRANSLATING.md`](TRANSLATING.md): adding a language.
-- [`docs/`](./): the `SPEC-*.md` files (French), one per feature, written before development. They describe the intent at that time; the code is authoritative. The migrations 001 to 014 they mention are now merged into `001_init.sql`: **number a new migration after the last one in `server/src/migrations/`** (015 at least), and never change one that has been released.
+- Database: **number a new migration after the last one in `server/src/migrations/`** (015 at least), and never change one that has been released.
 
 ## License
 

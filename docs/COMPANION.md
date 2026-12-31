@@ -89,8 +89,6 @@ For the web app (session required; request bodies in JSON):
 | `GET /api/device-tokens` | `[{ id, name, model, created_at, last_used_at }]`, dates in seconds |
 | `DELETE /api/device-tokens/:id` | `204`; `404` |
 
-Full rules: [`SPEC-APPAIRAGE.md`](SPEC-APPAIRAGE.md) (French).
-
 ## Server version and connection test
 
 `GET /device/info` returns `{ "version": "1.6.1", "features": ["library", "positions", "highlights", "shelves", "marks"] }`. `features`, since 1.6.1, names the groups of routes this server has; ignore the ones you do not know, and treat a missing list as empty. An older server answers `404`, or `200` with the web app's HTML page: the version is then unknown, unless the answer is JSON with a `version` string. The version is not given without valid credentials.
@@ -112,7 +110,7 @@ On a server older than 1.5.0, `GET /device/backups` checks the credentials in th
 - With "Next volume, automatically" (account setting), finishing a book also flags the next one of its series, for the paired e-reader that reported the end, or for all of them otherwise. The plugin has nothing to do: the book is in the catalog at the next sync.
 - KOReader's sync needs an acquisition feed: `/opds/recent`, not the root `/opds/`, which is a navigation feed.
 - **With the header `X-Elzevir-Ack: 1`** on the download, the flag stays until the plugin confirms the book ([below](#confirming-received-books)).
-- **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the book counts as received once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag. Details: [`SPEC-ENVOI.md`](SPEC-ENVOI.md) (French).
+- **Without it** (plugin before 1.1.1, KOReader's own OPDS browser), the book counts as received once the whole response has been handed to the network, **only if the `User-Agent` starts with `KOReader/`**. A connection lost at the very end of a small file therefore goes unnoticed. A download from a browser leaves the flag.
 
 ### One e-reader among several
 
@@ -127,15 +125,11 @@ Since 1.5.2, a book is sent to chosen e-readers, or to all of them. The server t
 
 For the web app: `PATCH /api/books/:id/sync` takes `{ "enabled": true, "devices": [3], "undo": false }`. `devices` lists identifiers from `GET /api/device-tokens`, all e-readers if missing; `404` if one does not belong to the account. With `enabled: false`, only those are cancelled. `undo: true` leaves the account's last choice as it was. Books carry `send_targets` (`[{ id, pending, queued_at, received_at }]`, dates in epoch seconds), and the list and the details of a book add `send_devices` (`[{ id, name, model }]`) and `send_choice` (identifiers, `null` for all).
 
-Full rules: [`SPEC-ENVOI-CIBLE.md`](SPEC-ENVOI-CIBLE.md) (French).
-
 ## Corrected books
 
 A correction changes the title in the catalog, hence the name KOReader gives the file, but not the identifier in the download address. Elzevir does not rename its own files. The plugin (1.2.1) uses that identifier, and `book_ids` in the [inventory](#inventory) response, to replace the file already on the e-reader instead of adding a second one.
 
 **An identifier alone does not prove anything**: a reinstalled server gives the same ones to other books. The plugin therefore only replaces a file whose contents are the same. This relies on what a correction changes: in an EPUB, the OPF file; in a CBZ, `ComicInfo.xml`. The [Elzevir identifier](#elzevir-identifier) is written in the same entries. **If a correction ever changes another entry of the archive, the plugin has to change too**, otherwise duplicates come back.
-
-Full rules: [`SPEC-DOUBLON.md`](SPEC-DOUBLON.md) (French).
 
 ## Resuming comics
 
@@ -147,7 +141,7 @@ A CBZ, at `/opds/download/:id.cbz` (and `/api/books/:id/file`), can be downloade
 - A partial download that reaches the end counts as a full one, for the flag and for recognizing the file later, only if it started at 0 or carried `If-Range`.
 - An older server ignores `Range` and answers `200` without `Accept-Ranges`. EPUBs in the catalog are always sent whole.
 
-The plugin (1.2.1) checks the MD5 of a resumed file before adding it to the library, so **the `ETag` has to remain the MD5 of the file**. Full rules: [`SPEC-1.2.1-NOUVEAUTES.md`](SPEC-1.2.1-NOUVEAUTES.md) (French), §1.
+The plugin (1.2.1) checks the MD5 of a resumed file before adding it to the library, so **the `ETag` has to remain the MD5 of the file**.
 
 ## Confirming received books
 
@@ -170,8 +164,6 @@ Once a file is complete and in place, `POST /device/received` clears its flag, f
 | `413`, `415` | body over 1 MB; content type other than `application/json` |
 | `429` | too many failed logins, or more than 60 confirmations in 15 minutes (`Retry-After` gives the delay in seconds) |
 
-Full rules: [`SPEC-ACCUSE-RECEPTION.md`](SPEC-ACCUSE-RECEPTION.md) (French).
-
 ## Identifying the e-reader
 
 `POST /device/backups` and `PUT /device/inventory` take the same four fields:
@@ -187,8 +179,6 @@ Full rules: [`SPEC-ACCUSE-RECEPTION.md`](SPEC-ACCUSE-RECEPTION.md) (French).
 - With `device_id`, all the limits below are counted per identifier, and the last `name` and `model` received apply to everything that e-reader has sent.
 - **First request from an identifier**: the data stored without an identifier whose `device` equals `model` is attached to it, unless the account already has another identified e-reader of that model. An e-reader is known as long as it has a backup or an inventory.
 - `GET /device/backups` returns `{ id, device, device_id, name, model, koreader_version, created_at, size, label, pinned }` for each backup; `device_id`, `name` and `model` are all `null` for an unidentified e-reader. Since 1.5.0, `label` is the name the user gave that backup in the web app (1 to 40 characters, or `null`), and `pinned` is `true` for a backup the server never deletes on its own. On an older server, both are absent: treat them as `null` and `false`.
-
-Full rules: [`SPEC-LISEUSES.md`](SPEC-LISEUSES.md) (French).
 
 ## Backups
 
@@ -206,7 +196,7 @@ A backup is a JSON document with `format: 1`, 1 MB at most, containing settings 
 }
 ```
 
-Any other `format` is refused. The server keeps the last 10 backups per e-reader, and 50 per account, not counting the pinned ones (10 at most per account). Naming, pinning, downloading and deleting are done in the web app only: a backup from an earlier list may be gone (`404`). `GET /device/backups/:id` returns the document as it was sent: for the current name and model, use the list. Full rules: [`SPEC-KO-SIMPLE.md`](SPEC-KO-SIMPLE.md) §2 (French).
+Any other `format` is refused. The server keeps the last 10 backups per e-reader, and 50 per account, not counting the pinned ones (10 at most per account). Naming, pinning, downloading and deleting are done in the web app only: a backup from an earlier list may be gone (`404`). `GET /device/backups/:id` returns the document as it was sent: for the current name and model, use the list.
 
 **The list of files exists twice**: `Settings.FILES` in the plugin (`elzevirsettings.lua`) decides what is sent, and `FILE_KINDS` in [`web/src/backups.ts`](../web/src/backups.ts) gives each file a readable name in the web app. The server accepts any valid name, so a file missing from `FILE_KINDS` is still saved, but shown as "Other settings" with its raw name.
 
@@ -243,11 +233,11 @@ Any other `format` is refused. The server keeps the last 10 backups per e-reader
 | `413`, `415` | body over 1 MB; content type other than `application/json` |
 | `429` | too many failed logins, or more than 60 inventories in 15 minutes (`Retry-After` gives the delay in seconds) |
 
-Fingerprints are matched each time they are read, against every version of the books the account can see: a book added later is recognized without a new inventory. A version that existed before the book reached the account counts as unknown, unless that account downloaded or uploaded it. The file as it was before Elzevir rewrote it is recognized too, for the accounts that uploaded it, and its reading progress is attached to the book. The inventory changes nothing else: no book is flagged, sent or deleted. Full rules: [`SPEC-INVENTAIRE.md`](SPEC-INVENTAIRE.md) (French).
+Fingerprints are matched each time they are read, against every version of the books the account can see: a book added later is recognized without a new inventory. A version that existed before the book reached the account counts as unknown, unless that account downloaded or uploaded it. The file as it was before Elzevir rewrote it is recognized too, for the accounts that uploaded it, and its reading progress is attached to the book. The inventory changes nothing else: no book is flagged, sent or deleted.
 
 ## Highlights and reading time
 
-Sent after the inventory, whose response tells what the server already has. Each book comes with a `state`, an MD5 chosen by the plugin that changes whenever the content does: **only send the books whose `state` differs**. The server never interprets it. Full rules: [`SPEC-1.2.1-NOUVEAUTES.md`](SPEC-1.2.1-NOUVEAUTES.md) §3 and §4 (French).
+Sent after the inventory, whose response tells what the server already has. Each book comes with a `state`, an MD5 chosen by the plugin that changes whenever the content does: **only send the books whose `state` differs**. The server never interprets it.
 
 `PUT /device/annotations`:
 
@@ -302,7 +292,7 @@ Errors are those of the inventory, plus `403` when the account is over its limit
 
 ## Corrections made on the e-reader
 
-KOReader does not change the book: it writes the details edited in "Book information" to `custom_metadata.lua`, next to it. The plugin (1.6.0) reads that file, leaves out what it wrote there itself for a CBZ, and sends the rest after the inventory. Full rules: [`SPEC-METADONNEES.md`](SPEC-METADONNEES.md) (French).
+KOReader does not change the book: it writes the details edited in "Book information" to `custom_metadata.lua`, next to it. The plugin (1.6.0) reads that file, leaves out what it wrote there itself for a CBZ, and sends the rest after the inventory.
 
 `PUT /device/metadata`:
 
@@ -330,7 +320,7 @@ For the web app, `GET /api/metadata-proposals` lists the suggestions, `GET …/c
 
 ## Ratings and reviews
 
-KOReader keeps the rating and the review of a book in its settings (`summary.rating`, `summary.note`). The plugin (1.6.0) sends them after the inventory. They are private: no other account sees them, even for a shared book. Full rules: [`SPEC-LOT-1.6.0.md`](SPEC-LOT-1.6.0.md) (French), point 5.
+KOReader keeps the rating and the review of a book in its settings (`summary.rating`, `summary.note`). The plugin (1.6.0) sends them after the inventory. They are private: no other account sees them, even for a shared book.
 
 `PUT /device/reviews`:
 
@@ -550,7 +540,7 @@ An optional field `force`, equal to `1`, brings back a book this account deleted
 | `413`, `415`, `422` | `error` | file over the limit of its format; name ending in neither `.epub` nor `.cbz`, or RAR archive (CBR); unreadable EPUB or CBZ |
 | `429` | `error` | too many failed logins, or more than 300 requests in 15 minutes (`Retry-After` gives the delay in seconds) |
 
-Nothing in the answer tells whether another account already had the file. A deleted book comes back with `force=1`, by restoring it from the trash or by adding it in the web app; its copies on the e-reader are then recognized again. Full rules: [`SPEC-IMPORT-LISEUSE.md`](SPEC-IMPORT-LISEUSE.md) (French).
+Nothing in the answer tells whether another account already had the file. A deleted book comes back with `force=1`, by restoring it from the trash or by adding it in the web app; its copies on the e-reader are then recognized again.
 
 ## Fonts
 
@@ -571,8 +561,6 @@ Each account can upload fonts in Settings → E-reader → Fonts: TrueType (`.tt
 - A font missing from the list was deleted: the plugin removes it if it installed it.
 - The server checks the signature, the table directory and the name table, nothing more. **A font it accepts may still be damaged**: open it in a separate process before installing it, since KOReader opens every font it finds.
 - An older server answers `404`, or `200` with the web app's HTML page: change nothing unless the answer is JSON with `format: 1`.
-
-Full rules: [`SPEC-POLICES.md`](SPEC-POLICES.md) (French).
 
 ## Temporary passwords
 

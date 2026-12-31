@@ -22,6 +22,7 @@ A self-hosted library of EPUB books and CBZ comics for e-readers running [KORead
 - **E-reader settings backups**: the companion plugin saves your KOReader settings on the server, without passwords. The web app lists them, where you can name, pin, download or delete them, and the plugin restores them.
 - **Pairing with a code**: connect an e-reader by entering in the web app the code it shows, without typing a password on it. Each e-reader gets its own access, which you can revoke (companion plugin 1.5.0 or later).
 - **Backup of the whole server**: an administrator downloads everything in one zip file, settings and modules included, or schedules automatic copies.
+- **Security**: hashed passwords, a limit on sign-in attempts, and a companion plugin that checks your server's certificate (1.6.3 or later). Serve it over HTTPS.
 - **Web reader**: table of contents, text size, paginated or scrolled.
 - **Several accounts**: separate libraries, where you share books with everyone or with the accounts you choose, or one common library.
 - **Books from other programs**: a script can [send books](docs/PROVIDER-API.md) with a token that does nothing else, and optional [modules](docs/MODULES.md) can fetch them from inside the server, on their own or from a search panel in the settings.
